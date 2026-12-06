@@ -368,3 +368,42 @@ html.tg .nav-m.active { color: var(--blue); }
 html.tg .toasts { bottom: 90px; }
 html.tg .hero-card h1 { font-size: 1.5rem; }
 html.tg .two-col > div[style*="sticky"] { position: static !important; }
+
+/* ---------- Новогодняя тема (удалите этот блок целиком, чтобы вернуть обычный вид) ---------- */
+@keyframes ny-snow { from { background-position: 0 0, 0 0, 0 0; } to { background-position: 120px 700px, -90px 520px, 60px 380px; } }
+@keyframes ny-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+body::after {
+  content: ''; position: fixed; inset: 0; z-index: 90; pointer-events: none;
+  background-image:
+    radial-gradient(3px 3px at 20px 30px, rgba(96,165,250,.85) 50%, transparent 52%),
+    radial-gradient(2px 2px at 90px 80px, rgba(147,197,253,.9) 50%, transparent 52%),
+    radial-gradient(4px 4px at 150px 140px, rgba(59,130,246,.55) 50%, transparent 52%);
+  background-size: 200px 220px, 160px 180px, 260px 300px;
+  
+  animation: ny-snow 28s linear infinite;
+  opacity: .75;
+}
+.topbar { position: sticky; }
+.topbar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 14px; pointer-events: none;
+  background:
+    radial-gradient(circle at 10px 7px, #ef4444 0 4px, transparent 5px) 0 0 / 80px 14px repeat-x,
+    radial-gradient(circle at 30px 7px, #facc15 0 4px, transparent 5px) 0 0 / 80px 14px repeat-x,
+    radial-gradient(circle at 50px 7px, #22c55e 0 4px, transparent 5px) 0 0 / 80px 14px repeat-x,
+    radial-gradient(circle at 70px 7px, #38bdf8 0 4px, transparent 5px) 0 0 / 80px 14px repeat-x;
+  filter: drop-shadow(0 0 5px rgba(250,204,21,.7));
+  animation: ny-blink 2.4s ease-in-out infinite;
+}
+.logo-mark { position: relative; overflow: visible; }
+.logo-mark::before {
+  content: ''; position: absolute; left: -5px; top: -11px; width: 24px; height: 14px; z-index: 2;
+  background: #ef4444; border-radius: 14px 14px 0 0; transform: rotate(-16deg);
+  box-shadow: 15px 0 0 -2px #fff inset; clip-path: polygon(0 100%, 8% 30%, 60% 0, 100% 40%, 100% 100%);
+}
+.logo-mark::after {
+  content: ''; position: absolute; left: -7px; top: -2px; width: 26px; height: 6px; border-radius: 6px; background: #fff;
+  transform: rotate(-16deg); box-shadow: 0 1px 2px rgba(15,23,42,.3); z-index: 3;
+}
+.hero-card { background-image: radial-gradient(circle at 85% 10%, rgba(255,255,255,.18), transparent 45%), linear-gradient(135deg, #1e40af, #2563eb 55%, #3b82f6); }
+.card-hover:hover { box-shadow: 0 10px 30px rgba(37,99,235,.18), 0 0 0 1px rgba(59,130,246,.25); }
+@media (prefers-reduced-motion: reduce) { body::after, .topbar::after { animation: none; } }
