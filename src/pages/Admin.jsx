@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'react';
+import { useAuth } from '../context/Auth.jsx';
+import { supabase } from '../lib/supabase.js';
+import { api } from '../lib/api.js';
+import { useAsync, useTitle } from '../lib/hooks.js';
+import { Async, Empty, Icon, Modal, Spinner, useToast } from '../components/ui.jsx';
+
+const PAGE = 20;
+const SECTIONS = ['grammar', 'vocabulary', 'reading', 'logic', 'practice', 'final', 'ielts_reading', 'ielts_listening'];
+const TYPES = ['mc', 'fill', 'build', 'match', 'reading', 'mistake', 'logic', 'tf'];
+const levelOpts = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: `Level ${n}` }));
+const opts = (arr) => arr.map((v) => ({ value: v, label: v }));
+
+const short = (v) => {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'object') return JSON.stringify(v).slice(0, 60);
+  if (typeof v === 'boolean') return v ? '✓' : '✗';
+  return String(v).length > 70 ? `${String(v).slice(0, 70)}…` : String(v);
+};
+
+function Crud({ table, cols, fields, filters = [], search, defaults = {}, order = 'position' }) {
+  const toast = useToast();
+  const [page, setPage] = useState(0);
+  const [flt, setFlt] = useState({});
+  const [s, setS] = useState('');
+  const [edit, setEdit] = useState(null);
+  const state = useAsync(async () => {
+    let qy = supabase.from(table).select('*', { count: 'exact' });
+    Object.entries(flt).forEach(([k, v]) => { if (v !== '' && v != null) qy = qy.eq(k, v); });
+    if (search && s.trim()) qy = qy.ilike(search, `%${s.trim()}%`);
+    const { data, error, count } = await qy.order(order, { ascending: true }).range(page * PAGE, page * PAGE + PAGE - 1);
+    if (error) throw new Error(error.message);
+    return { rows: data, count };
+  }, [table, page, JSON.stringify(flt), s]);
+
+  const save = async (form) => {
+    const row = {};
+    for (const f of fields) {
+      let v = form[f.key];
+      if (f.type === 'json') { try { v = typeof v === 'string' ? JSON.parse(v || 'null') : v; } catch { throw new Error(`Поле «${f.label}»: некорректный JSON`); } }
+      else if (f.type === 'number') v = v === '' || v == null ? null : Number(v);
+      else if (v === '') v = f.nullable ? null : v;
+      row[f.key] = v;
+    }
+    const q0 = edit.isNew ? supabase.from(table).insert(row) : supabase.from(table).update(row).eq('id', edit.row.id);
+    const { error } = await q0;
+    if (error) throw new Error(error.message);
+    toast('Сохранено'); setEdit(null); state.reload();
+  };
+  const del = async (r) => {
+    if (!confirm('Удалить запись? Связанные данные тоже будут удалены.')) return;
+    const { error } = await supabase.from(table).delete().eq('id', r.id);
+    if (error) toast(error.message, 'err'); else { toast('Удалено'); state.reload(); }
+  };
+  const total = state.data?.count || 0;
+
+  return (
+    <>
+      <div className="row gap wrap mb">
+        {filters.map((f) => (
+          <select key={f.key} className="select" style={{ width: 'auto' }} value={flt[f.key] ?? ''} onChange={(e) => { setPage(0); setFlt({ ...flt, [f.key]: e.target.value }); }}>
+            <option value="">{f.label}: все</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        ))}
+        {search && <input className="input" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="Поиск…" value={s} onChange={(e) => { setPage(0); setS(e.target.value); }} />}
+        <button className="btn btn-primary" onClick={() => setEdit({ isNew: true, row: { ...defaults, ...Object.fromEntries(Object.entries(flt).filter(([, v]) => v !== '')) } })}><Icon name="plus" size={18} />Добавить</button>
+      </div>
+      <Async state={state} empty={<Empty icon="file" title="Записей нет" text="Измените фильтры или добавьте запись." />}>
+        {({ rows }) => (
+          <>
+            <div className="table-wrap">
+              <table className="tbl">
+                <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}<th /></tr></thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.id}>
+                      {cols.map((c) => <td key={c}>{short(r[c])}</td>)}
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <button className="icon-btn" aria-label="Изменить" onClick={() => setEdit({ row: r })}><Icon name="edit" size={18} /></button>
+                        <button className="icon-btn" aria-label="Удалить" onClick={() => del(r)}><Icon name="trash" size={18} /></button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="row between mt"><span className="small muted">Всего: {total}</span>
+              <div className="row gap"><button className="btn btn-ghost btn-sm" disabled={page === 0} onClick={() => setPage(page - 1)}>←</button><span className="small">{page + 1} / {Math.max(1, Math.ceil(total / PAGE))}</span><button className="btn btn-ghost btn-sm" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(page + 1)}>→</button></div></div>
+          </>
+        )}
+      </Async>
+      {edit && <EditForm title={edit.isNew ? 'Новая запись' : 'Редактирование'} fields={fields} initial={edit.row} onClose={() => setEdit(null)} onSave={save} />}
+    </>
+  );
+}
+
+function EditForm({ title, fields, initial, onClose, onSave }) {
+  const toast = useToast();
+  const [form, setForm] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.type === 'json' ? JSON.stringify(initial[f.key] ?? (f.key === 'examples' ? [] : {}), null, 2) : initial[f.key] ?? (f.type === 'checkbox' ? false : '')])));
+  const [busy, setBusy] = useState(false);
+  const set = (k, v) => setForm((x) => ({ ...x, [k]: v }));
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await onSave(form); } catch (x) { toast(x.message, 'err'); setBusy(false); }
+  };
+  return (
+    <Modal title={title} onClose={onClose} wide>
+      <form onSubmit={submit}>
+        {fields.map((f) => (
+          <div className="field" key={f.key}>
+            <label className="label" htmlFor={`f-${f.key}`}>{f.label}</label>
+            {f.type === 'select' ? <select id={`f-${f.key}`} className="select" value={form[f.key]} onChange={(e) => set(f.key, e.target.value)}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+              : f.type === 'checkbox' ? <input id={`f-${f.key}`} type="checkbox" checked={!!form[f.key]} onChange={(e) => set(f.key, e.target.checked)} />
+              : f.type === 'textarea' || f.type === 'json' ? <textarea id={`f-${f.key}`} className="textarea" style={f.type === 'json' ? { fontFamily: 'ui-monospace, monospace', fontSize: '.85rem', minHeight: 110 } : null} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)} />
+              : <input id={`f-${f.key}`} className="input" type={f.type === 'number' ? 'number' : 'text'} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)} required={f.required} />}
+            {f.help && <div className="small muted" style={{ marginTop: 4 }}>{f.help}</div>}
+          </div>
+        ))}
+        <div className="row gap" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn btn-ghost" onClick={onClose}>Отмена</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить'}</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function Users() {
+  const toast = useToast();
+  const { user } = useAuth();
+  const state = useAsync(async () => {
+    const { data: ps, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(200);
+    if (error) throw new Error(error.message);
+    const { data: tp } = await supabase.from('topic_progress').select('user_id,completed').eq('completed', true);
+    const cnt = {}; (tp || []).forEach((x) => { cnt[x.user_id] = (cnt[x.user_id] || 0) + 1; });
+    return ps.map((p) => ({ ...p, done: cnt[p.id] || 0 }));
+  }, []);
+  const role = async (p) => {
+    const { error } = await supabase.from('profiles').update({ role: p.role === 'admin' ? 'user' : 'admin' }).eq('id', p.id);
+    if (error) toast(error.message, 'err'); else state.reload();
+  };
+  const msg = async (p) => {
+    const text = prompt(`Сообщение для ${p.name} (придёт в Telegram):`);
+    if (!text) return;
+    try { await api('/admin/message', { userId: p.id, text }); toast('Отправлено'); } catch (e) { toast(e.message, 'err'); }
+  };
+  const del = async (p) => {
+    if (!confirm(`Удалить пользователя ${p.name} со всем прогрессом?`)) return;
+    try { await api(`/admin/users/${p.id}`, null, 'DELETE'); toast('Удалён'); state.reload(); } catch (e) { toast(e.message, 'err'); }
+  };
+  return (
+    <Async state={state} empty={<Empty icon="user" title="Пользователей нет" />}>
+      {(rows) => (
+        <div className="table-wrap"><table className="tbl">
+          <thead><tr><th>Имя</th><th>Роль</th><th>Уровень</th><th>Тем пройдено</th><th>Telegram</th><th>Создан</th><th /></tr></thead>
+          <tbody>{rows.map((p) => (
+            <tr key={p.id}>
+              <td><b>{p.name}</b></td>
+              <td><span className={`badge ${p.role === 'admin' ? 'badge-amber' : 'badge-gray'}`}>{p.role}</span></td>
+              <td>{p.current_level_id}</td><td>{p.done}</td>
+              <td>{p.telegram_chat_id ? `✓ ${p.telegram_username ? '@' + p.telegram_username : ''}` : '—'}</td>
+              <td>{new Date(p.created_at).toLocaleDateString('ru-RU')}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>
+                <button className="btn btn-sm btn-soft" disabled={!p.telegram_chat_id} onClick={() => msg(p)}>Написать</button>{' '}
+                <button className="btn btn-sm btn-ghost" disabled={p.id === user.id} onClick={() => role(p)}>{p.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>{' '}
+                <button className="icon-btn" disabled={p.id === user.id} aria-label="Удалить" onClick={() => del(p)}><Icon name="trash" size={18} /></button>
+              </td>
+            </tr>))}</tbody>
+        </table></div>
+      )}
+    </Async>
+  );
+}
+
+function Broadcast() {
+  const toast = useToast();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try { const r = await api('/admin/broadcast', { text }); toast(`Отправлено: ${r.sent} из ${r.total}`); setText(''); } catch (e) { toast(e.message, 'err'); }
+    setBusy(false);
+  };
+  return (
+    <div className="card" style={{ maxWidth: 640 }}>
+      <h3>Рассылка в Telegram</h3>
+      <p className="muted small">Сообщение получат все пользователи с подключённым Telegram и включёнными уведомлениями.</p>
+      <textarea className="textarea" value={text} maxLength={1500} onChange={(e) => setText(e.target.value)} placeholder="Текст сообщения…" />
+      <button className="btn btn-primary mt" disabled={busy || !text.trim()} onClick={send}><Icon name="send" size={18} />{busy ? 'Отправка…' : 'Отправить'}</button>
+    </div>
+  );
+}
+
+function Overview() {
+  const tables = ['profiles', 'levels', 'topics', 'exercises', 'words', 'attempts', 'entry_attempts'];
+  const labels = { profiles: 'Пользователи', levels: 'Уровни', topics: 'Темы', exercises: 'Задания', words: 'Слова', attempts: 'Попытки практики', entry_attempts: 'Вступительные тесты' };
+  const state = useAsync(async () => Object.fromEntries(await Promise.all(tables.map(async (t) => [t, (await supabase.from(t).select('*', { count: 'exact', head: true })).count || 0]))), []);
+  return <Async state={state}>{(d) => <div className="grid grid-4">{tables.map((t) => <div className="card stat" key={t}><b>{d[t]}</b><span>{labels[t]}</span></div>)}</div>}</Async>;
+}
+
+const F = {
+  levels: { cols: ['id', 'slug', 'title', 'cefr', 'position'], fields: [
+    { key: 'id', label: 'ID (число)', type: 'number', required: true }, { key: 'slug', label: 'Slug', required: true }, { key: 'title', label: 'Название', required: true },
+    { key: 'cefr', label: 'CEFR' }, { key: 'description', label: 'Описание', type: 'textarea' }, { key: 'color', label: 'Цвет (#hex)' }, { key: 'position', label: 'Порядок', type: 'number' }] },
+  topics: { search: 'title', cols: ['level_id', 'section', 'title', 'position', 'published'], filters: [{ key: 'level_id', label: 'Уровень', options: levelOpts }, { key: 'section', label: 'Раздел', options: opts(SECTIONS) }], defaults: { level_id: 1, section: 'grammar', published: true, position: 0 }, fields: [
+    { key: 'level_id', label: 'Уровень', type: 'select', options: levelOpts }, { key: 'section', label: 'Раздел', type: 'select', options: opts(SECTIONS) },
+    { key: 'slug', label: 'Slug (уникален в уровне)', required: true }, { key: 'title', label: 'Название', required: true }, { key: 'summary', label: 'Кратко' },
+    { key: 'theory', label: 'Теория (markdown: ## заголовок, - список, **жирный**)', type: 'textarea' }, { key: 'examples', label: 'Примеры JSON: [["English","Русский"]]', type: 'json' },
+    { key: 'script', label: 'Скрипт для Listening', type: 'textarea', nullable: true }, { key: 'position', label: 'Порядок', type: 'number' }, { key: 'published', label: 'Опубликовано', type: 'checkbox' }] },
+  exercises: { search: 'prompt', cols: ['level_id', 'kind', 'type', 'prompt', 'position'], filters: [{ key: 'level_id', label: 'Уровень', options: levelOpts }, { key: 'kind', label: 'Вид', options: opts(['practice', 'final', 'entry']) }, { key: 'type', label: 'Тип', options: opts(TYPES) }], defaults: { level_id: 1, kind: 'practice', type: 'mc', position: 0 }, fields: [
+    { key: 'topic_id', label: 'ID темы (uuid; пусто для entry-теста)', nullable: true }, { key: 'level_id', label: 'Уровень', type: 'select', options: levelOpts },
+    { key: 'kind', label: 'Вид', type: 'select', options: opts(['practice', 'final', 'entry']) }, { key: 'type', label: 'Тип', type: 'select', options: opts(TYPES) },
+    { key: 'prompt', label: 'Вопрос', type: 'textarea', required: true }, { key: 'passage', label: 'Текст (для Reading)', type: 'textarea', nullable: true },
+    { key: 'data', label: 'Data JSON: mc → {"options":[..]}, fill → {"hint":".."}, build → {"words":[..]}, match → {"pairs":[[a,b],..]}', type: 'json' },
+    { key: 'answer', label: 'Answer JSON: mc → индекс (0), fill/build → ["ответ"]', type: 'json' }, { key: 'explanation', label: 'Объяснение', type: 'textarea' }, { key: 'position', label: 'Порядок', type: 'number' }] },
+  words: { search: 'en', cols: ['level_id', 'en', 'ru', 'transcription', 'pos'], filters: [{ key: 'level_id', label: 'Уровень', options: levelOpts }], defaults: { level_id: 1, position: 0 }, fields: [
+    { key: 'level_id', label: 'Уровень', type: 'select', options: levelOpts }, { key: 'en', label: 'Слово (EN)', required: true }, { key: 'ru', label: 'Перевод', required: true },
+    { key: 'transcription', label: 'Транскрипция' }, { key: 'pos', label: 'Часть речи' }, { key: 'example', label: 'Пример', type: 'textarea' }, { key: 'position', label: 'Порядок', type: 'number' }] },
+  scheduled_messages: { cols: ['title', 'send_time', 'repeat', 'send_date', 'active', 'last_sent_on'], defaults: { repeat: 'daily', send_time: '12:00', tz_offset: 300, active: true }, fields: [
+    { key: 'title', label: 'Заголовок (необязательно)' }, { key: 'text', label: 'Текст сообщения', type: 'textarea', required: true },
+    { key: 'send_time', label: 'Время отправки (ЧЧ:ММ)', required: true }, { key: 'tz_offset', label: 'Часовой пояс, минуты от UTC (Ташкент = 300)', type: 'number' },
+    { key: 'repeat', label: 'Повтор', type: 'select', options: opts(['daily', 'once']) }, { key: 'send_date', label: 'Дата (только для once, ГГГГ-ММ-ДД)', nullable: true },
+    { key: 'active', label: 'Включено', type: 'checkbox' }] },
+  ielts_tasks: { cols: ['section', 'part', 'title', 'min_words'], filters: [{ key: 'section', label: 'Раздел', options: opts(['writing', 'speaking']) }], defaults: { section: 'writing', min_words: 150, position: 0 }, fields: [
+    { key: 'section', label: 'Раздел', type: 'select', options: opts(['writing', 'speaking']) }, { key: 'part', label: 'Часть (Task 1 / Part 2)' }, { key: 'title', label: 'Название', required: true },
+    { key: 'prompt', label: 'Задание', type: 'textarea', required: true }, { key: 'min_words', label: 'Мин. слов', type: 'number' }, { key: 'tips', label: 'Советы (markdown)', type: 'textarea' }, { key: 'position', label: 'Порядок', type: 'number' }] },
+};
+const TABS = [['overview', 'Обзор'], ['users', 'Пользователи'], ['levels', 'Уровни'], ['topics', 'Темы и уроки'], ['exercises', 'Задания'], ['words', 'Словари'], ['ielts_tasks', 'IELTS'], ['broadcast', 'Рассылки']];
+
+function Claim() {
+  const { refresh } = useAuth();
+  const toast = useToast();
+  const [secret, setSecret] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await api('/admin/claim', { secret }); await refresh(); toast('Вы — администратор'); } catch (x) { toast(x.message, 'err'); }
+    setBusy(false);
+  };
+  return (
+    <form className="card" style={{ maxWidth: 460, margin: '40px auto' }} onSubmit={go}>
+      <div className="level-num" style={{ marginBottom: 12 }}><Icon name="shield" /></div>
+      <h2>Админ-панель защищена</h2>
+      <p className="muted">Доступ только для администраторов. Введите секретный ключ <code>ADMIN_SECRET</code> из серверного .env, чтобы получить права.</p>
+      <div className="field"><input className="input" type="password" placeholder="ADMIN_SECRET" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" /></div>
+      <button className="btn btn-primary btn-block" disabled={busy || !secret}>{busy ? 'Проверяем…' : 'Получить доступ'}</button>
+    </form>
+  );
+}
+
+export default function Admin() {
+  useTitle('Админ-панель');
+  const { isAdmin, loading } = useAuth();
+  const [tab, setTab] = useState('overview');
+  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
+  if (loading) return <Spinner />;
+  if (!isAdmin) return <Claim />;
+  return (
+    <>
+      <div className="page-head"><div><h1>Админ-панель</h1><p className="muted">Управление пользователями, уровнями, темами, заданиями и словарями.</p></div></div>
+      <div className="tabs mb">{TABS.map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+      {tab === 'overview' && <Overview />}
+      {tab === 'users' && <Users />}
+      {tab === 'broadcast' && <><Broadcast /><h3 className="mt-lg">Расписание: автоматические сообщения</h3><p className="muted small">Сообщение уйдёт всем с подключённым Telegram в указанное время. «daily» — каждый день, «once» — один раз в указанную дату. Часовой пояс: минуты от UTC (Ташкент = 300).</p><Crud key="sched" table="scheduled_messages" order="created_at" {...F.scheduled_messages} /></>}
+      {F[tab] && <Crud key={tab} table={tab} {...F[tab]} />}
+    </>
+  );
+}
