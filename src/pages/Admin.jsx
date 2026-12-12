@@ -308,7 +308,7 @@ const F = {
     { key: 'section', label: 'Раздел', type: 'select', options: opts(['writing', 'speaking']) }, { key: 'part', label: 'Часть (Task 1 / Part 2)' }, { key: 'title', label: 'Название', required: true },
     { key: 'prompt', label: 'Задание', type: 'textarea', required: true }, { key: 'min_words', label: 'Мин. слов', type: 'number' }, { key: 'tips', label: 'Советы (markdown)', type: 'textarea' }, { key: 'position', label: 'Порядок', type: 'number' }] },
 };
-const TABS = [['add', '➕ Добавить'], ['overview', 'Обзор'], ['shop', 'Магазин'], ['users', 'Пользователи'], ['levels', 'Уровни'], ['topics', 'Все темы'], ['exercises', 'Все задания'], ['words', 'Все слова'], ['ielts_tasks', 'IELTS'], ['broadcast', 'Рассылки']];
+const TABS = [['add', '➕ Добавить'], ['broadcast', '📣 Рассылки'], ['users', 'Пользователи'], ['shop', 'Магазин'], ['overview', 'Обзор'], ['levels', 'Уровни'], ['topics', 'Все темы'], ['exercises', 'Все задания'], ['words', 'Все слова'], ['ielts_tasks', 'IELTS']];
 
 function Claim() {
   const { refresh } = useAuth();
