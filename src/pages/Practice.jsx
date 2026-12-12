@@ -12,7 +12,7 @@ import AudioScript from '../components/AudioScript.jsx';
 
 export default function Practice() {
   const { id } = useParams();
-  const { user, levels } = useAuth();
+  const { user, levels, profile, refresh } = useAuth();
   const toast = useToast();
   const [saved, setSaved] = useState(null);
   const state = useAsync(async () => {
@@ -27,6 +27,10 @@ export default function Practice() {
     try {
       const r = await saveResult({ userId: user.id, topic, kind, result });
       setSaved(r);
+      const { data: after } = await supabase.from('profiles').select('ls_balance').eq('id', user.id).maybeSingle();
+      const gained = (after?.ls_balance ?? 0) - (profile?.ls_balance ?? 0);
+      if (gained > 0) toast(`+${gained} LS заработано! 🪙`);
+      refresh();
       if (r.newlyCompleted) toast(`Тема «${topic.title}» пройдена!`);
       if (kind === 'ielts') notify({ type: 'ielts_done', title: topic.title, percent: bandFromPercent(result.percent) * 10 });
       else if (kind === 'final' && result.percent >= 70) notify({ type: 'final_passed', title: topic.title, percent: result.percent });

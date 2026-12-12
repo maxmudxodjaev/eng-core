@@ -32,6 +32,10 @@ const P = {
   chart: 'M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3',
   clock: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',
   pen: 'M4 20l1-4L17 4l3 3L8 19l-4 1z',
+  users: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20a6.5 6.5 0 0113 0M16.5 11a3 3 0 100-6M18 14.2a5.5 5.5 0 013.5 5.8',
+  bag: 'M5 8h14l-1 12H6L5 8zM9 8V6.5a3 3 0 016 0V8',
+  gift: 'M4 11h16v9H4zM3 8h18v3H3zM12 8v12M12 8c-1-4-4-4-4-2s2 2 4 2zM12 8c1-4 4-4 4-2s-2 2-4 2z',
+  copy: 'M9 9h10v11H9zM5 15V4h10',
 };
 
 export function Icon({ name, size = 20, className = '', ...rest }) {

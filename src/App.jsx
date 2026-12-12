@@ -12,7 +12,10 @@ import EntryTest from './pages/EntryTest.jsx';
 import Vocabulary from './pages/Vocabulary.jsx';
 import Ielts from './pages/Ielts.jsx';
 import IeltsTask from './pages/IeltsTask.jsx';
+import Snow from './components/Snow.jsx';
 import Plan from './pages/Plan.jsx';
+import Friends from './pages/Friends.jsx';
+import Shop from './pages/Shop.jsx';
 import Settings from './pages/Settings.jsx';
 import Admin from './pages/Admin.jsx';
 
@@ -31,6 +34,8 @@ function Protected({ children }) {
 
 export default function App() {
   return (
+    <>
+    <Snow />
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route element={<Protected><Layout /></Protected>}>
@@ -41,6 +46,8 @@ export default function App() {
         <Route path="/practice/:id" element={<Practice />} />
         <Route path="/entry/:levelId" element={<EntryTest />} />
         <Route path="/plan" element={<Plan />} />
+        <Route path="/friends" element={<Friends />} />
+        <Route path="/shop" element={<Shop />} />
         <Route path="/vocabulary" element={<Vocabulary />} />
         <Route path="/ielts" element={<Ielts />} />
         <Route path="/ielts/task/:id" element={<IeltsTask />} />
@@ -49,5 +56,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

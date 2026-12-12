@@ -3,10 +3,12 @@ import { NavLink, Link, Outlet, useLocation, useNavigate } from 'react-router-do
 import { inTelegram, tg } from '../lib/tg.js';
 import { useAuth } from '../context/Auth.jsx';
 import { Icon } from './ui.jsx';
+import LogoMark from './LogoMark.jsx';
+import LsCoin from './LsCoin.jsx';
 
 export const Logo = ({ to = '/' }) => (
   <Link to={to} className="logo" aria-label="ENG.CORE">
-    <span className="logo-mark">E</span>
+    <LogoMark size={38} />
     <span className="logo-text">ENG<span>.CORE</span></span>
   </Link>
 );
@@ -15,7 +17,7 @@ export default function Layout() {
   const { profile, isAdmin } = useAuth();
   const loc = useLocation();
   const navigate = useNavigate();
-  const ROOTS = ['/dashboard', '/levels', '/plan', '/vocabulary', '/ielts', '/settings', '/admin'];
+  const ROOTS = ['/dashboard', '/levels', '/plan', '/vocabulary', '/ielts', '/friends', '/shop', '/settings', '/admin'];
   useEffect(() => {
     if (!inTelegram || !tg.BackButton) return undefined;
     const back = () => navigate(-1);
@@ -27,7 +29,9 @@ export default function Layout() {
     { to: '/dashboard', label: 'Кабинет', icon: 'home', m: true },
     { to: '/plan', label: 'План', icon: 'clock', m: true },
     { to: '/levels', label: 'Уровни', icon: 'layers', m: true },
-    { to: '/vocabulary', label: 'Словарь', icon: 'book', m: true },
+    { to: '/friends', label: 'Друзья', icon: 'users', m: true },
+    { to: '/shop', label: 'Магазин', icon: 'bag', m: true },
+    { to: '/vocabulary', label: 'Словарь', icon: 'book' },
     { to: '/ielts', label: 'IELTS', icon: 'trophy' },
     ...(isAdmin ? [{ to: '/admin', label: 'Админ', icon: 'shield' }] : []),
   ];
@@ -39,10 +43,13 @@ export default function Layout() {
           <nav className="nav-desktop">
             {nav.map((n) => <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>{n.label}</NavLink>)}
           </nav>
-          <Link to="/settings" className="user-chip" title="Настройки">
-            <span className="avatar">{(profile?.name || '?').slice(0, 1).toUpperCase()}</span>
-            <span className="user-name">{profile?.name}</span>
-          </Link>
+          <div className="row" style={{ gap: 8 }}>
+            <Link to="/shop" className="ls-chip" title="Ваши LS — обменяйте на подарки"><LsCoin size={20} /><b>{profile?.ls_balance ?? 0}</b></Link>
+            <Link to="/settings" className="user-chip" title="Настройки">
+              <span className="avatar">{(profile?.name || '?').slice(0, 1).toUpperCase()}</span>
+              <span className="user-name">{profile?.name}</span>
+            </Link>
+          </div>
         </div>
       </header>
       <main className="container page" key={loc.pathname}>

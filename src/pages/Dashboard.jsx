@@ -5,6 +5,7 @@ import { supabase, q } from '../lib/supabase.js';
 import { loadTopicsWithProgress, coreTopics, levelProgress } from '../lib/data.js';
 import { SECTION_LABEL } from '../lib/grade.js';
 import { Async, Icon, Progress, Empty } from '../components/ui.jsx';
+import LsCoin from '../components/LsCoin.jsx';
 
 export default function Dashboard() {
   useTitle('Личный кабинет');
@@ -52,6 +53,17 @@ export default function Dashboard() {
                 ['puzzle', d.solved, 'Решено заданий'],
                 ['book', d.words, 'Выучено слов'],
               ].map(([i, v, l]) => <div className="card stat" key={l}><div className="ico"><Icon name={i} /></div><b>{v}</b><span>{l}</span></div>)}
+            </div>
+
+            <div className="grid grid-2 mt">
+              <Link to="/shop" className="card card-hover row gap">
+                <LsCoin size={44} />
+                <div className="grow"><h3 style={{ margin: 0 }}>{profile.ls_balance ?? 0} LS</h3><span className="small muted">Решайте задания и меняйте LS на подарки</span></div><Icon name="arrow" />
+              </Link>
+              <Link to="/friends" className="card card-hover row gap">
+                <div className="level-num"><Icon name="users" /></div>
+                <div className="grow"><h3 style={{ margin: 0 }}>Друзья</h3><span className="small muted">Ваш ник: @{profile.nickname}</span></div><Icon name="arrow" />
+              </Link>
             </div>
 
             <Link to="/plan" className="card card-hover row gap mt" style={{ background: 'var(--blue-50)' }}>

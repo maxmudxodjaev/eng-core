@@ -19,7 +19,7 @@ const AI_OPENAI = AI_KEY.startsWith('sk-') && !AI_KEY.startsWith('sk-or-');
 const AI = {
   base: (env.AI_BASE_URL || (AI_OPENAI ? 'https://api.openai.com/v1' : 'https://api.groq.com/openai/v1')).replace(/\/$/, ''),
   key: AI_KEY,
-  model: env.AI_MODEL || (AI_OPENAI ? 'gpt-4o-mini' : ''),
+  model: env.AI_MODEL || (AI_OPENAI ? 'gpt-4o-mini' : 'llama-3.3-70b-versatile'),
 };
 const TG_TOKEN = env.TELEGRAM_BOT_TOKEN;
 const ON_VERCEL = !!process.env.VERCEL;
@@ -253,6 +253,7 @@ app.post('/api/telegram/webhook/:secret', wrap(async (req, res) => {
   if (req.params.secret !== TG_SECRET) return res.sendStatus(403);
   fromReq(req);
   await handleUpdate(req.body).catch(console.error);
+  await maybeTick();
   res.sendStatus(200);
 }));
 
@@ -294,7 +295,11 @@ const setupPage = wrap(async (req, res) => {
 app.get('/api/setup', setupPage);
 app.get('/api/telegram/setup', setupPage);
 // Рассылки на Vercel: внешний cron (cron-job.org) дёргает этот адрес раз в минуту
-app.get('/api/cron', wrap(async (_req, res) => { await tick(); res.send('ok'); }));
+app.get('/api/cron', wrap(async (_req, res) => {
+  const report = await tick();
+  const now = new Date(Date.now() + 300 * 60000);
+  res.json({ ok: true, tashkent_time: now.toISOString().slice(11, 16), report });
+}));
 
 async function startTelegram() {
   if (!TG_TOKEN) return console.log('ℹ Telegram: токен не задан, бот отключён');
@@ -306,7 +311,7 @@ async function startTelegram() {
     console.log(`✓ Telegram-бот @${botUsername} запущен${isHttps() ? `, приложение: ${baseUrl()}` : ' (PUBLIC_URL не задан — используйте кнопку меню из BotFather)'}`);
     let offset = 0;
     (async function loop() {
-      for (; ;) {
+      for (;;) {
         try {
           const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/getUpdates?timeout=25&offset=${offset}`);
           const j = await r.json();
@@ -401,29 +406,46 @@ async function sendLessons() {
   }
 }
 
-async function sendScheduled() {
-  const { data: msgs } = await sb.from('scheduled_messages').select('*').eq('active', true);
+const pmap = async (arr, n, fn) => { for (let i = 0; i < arr.length; i += n) await Promise.all(arr.slice(i, i + n).map(fn)); };
+const parseTime = (t) => { const m = String(t || '').match(/(\d{1,2})\s*[:.\-]\s*(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+async function sendScheduled(report = []) {
+  const { data: msgs, error } = await sb.from('scheduled_messages').select('*').eq('active', true);
+  if (error) { report.push({ error: `Не читается таблица scheduled_messages: ${error.message}. Выполните supabase/update-2.sql` }); return; }
   for (const m of msgs || []) {
+    const name = m.title || String(m.text).slice(0, 30);
     const today = localDate(m.tz_offset);
-    const [hh, mm] = String(m.send_time).split(':').map(Number);
-    const target = hh * 60 + (mm || 0);
+    const target = parseTime(m.send_time);
     const now = localMinutes(m.tz_offset);
-    if (m.last_sent_on === today || now < target || now > target + 180) continue;
-    if (m.repeat === 'once' && String(m.send_date) !== today) continue;
-    await sb.from('scheduled_messages').update({ last_sent_on: today, ...(m.repeat === 'once' ? { active: false } : {}) }).eq('id', m.id);
+    if (target === null) { report.push({ name, skipped: `неверное время «${m.send_time}», пишите ЧЧ:ММ, например 08:00` }); continue; }
+    if (m.last_sent_on === today) { report.push({ name, skipped: 'сегодня уже отправлено' }); continue; }
+    if (now < target) { report.push({ name, skipped: `ещё рано (сейчас ${Math.floor(now / 60)}:${String(now % 60).padStart(2, '0')}, нужно ${m.send_time})` }); continue; }
+    if (now > target + 360) { report.push({ name, skipped: 'время прошло более 6 часов назад — отправится завтра' }); continue; }
+    if (m.repeat === 'once' && String(m.send_date) !== today) { report.push({ name, skipped: `разовое, дата ${m.send_date || 'не указана'}` }); continue; }
+    // атомарно «занимаем» отправку, чтобы два запуска не продублировали сообщение
+    const { data: claimed } = await sb.from('scheduled_messages').update({ last_sent_on: today, ...(m.repeat === 'once' ? { active: false } : {}) }).eq('id', m.id).or(`last_sent_on.is.null,last_sent_on.neq.${today}`).select('id');
+    if (!claimed?.length) { report.push({ name, skipped: 'уже отправляется другим запуском' }); continue; }
     const { data: users } = await sb.from('profiles').select('telegram_chat_id').not('telegram_chat_id', 'is', null).eq('notify_enabled', true);
-    for (const u of users || []) { await sendTg(u.telegram_chat_id, `📣 ${m.title ? `<b>${esc(m.title)}</b>\n` : ''}${esc(m.text)}`).catch(() => { }); await sleep(50); }
-    console.log(`✓ Рассылка «${m.title || m.text.slice(0, 30)}» → ${users?.length || 0}`);
+    let ok = 0;
+    await pmap(users || [], 20, async (u) => { try { await sendTg(u.telegram_chat_id, `📣 ${m.title ? `<b>${esc(m.title)}</b>\n` : ''}${esc(m.text)}`); ok++; } catch { /* пользователь заблокировал бота */ } });
+    report.push({ name, sent: ok, total: users?.length || 0 });
+    console.log(`✓ Рассылка «${name}» → ${ok}/${users?.length || 0}`);
   }
 }
 
 let ticking = false;
-async function tick() {
-  if (!TG_TOKEN || ticking || !KEY_OK) return;
-  ticking = true;
-  try { await sendLessons(); await sendScheduled(); } catch (e) { console.error('tick:', e.message); }
+let lastTick = 0;
+async function tick(report = []) {
+  if (!TG_TOKEN) { report.push({ error: 'TELEGRAM_BOT_TOKEN не задан' }); return report; }
+  if (!KEY_OK) { report.push({ error: 'SUPABASE_SERVICE_ROLE_KEY не секретный' }); return report; }
+  if (ticking) return report;
+  ticking = true; lastTick = Date.now();
+  try { await sendLessons(); await sendScheduled(report); } catch (e) { console.error('tick:', e.message); report.push({ error: e.message }); }
   ticking = false;
+  return report;
 }
+// На Vercel нет постоянного процесса: проверяем расписание при каждом обращении к боту (не чаще раза в минуту)
+const maybeTick = async () => { if (Date.now() - lastTick > 60000) await tick().catch(() => {}); };
 if (!ON_VERCEL) { setInterval(tick, 60000); setTimeout(tick, 15000); }
 
 // ---------- Админ ----------
@@ -434,6 +456,46 @@ app.post('/api/admin/claim', auth, limit(5, 600000), wrap(async (req, res) => {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw httpErr(403, 'Неверный ключ');
   await sb.from('profiles').update({ role: 'admin' }).eq('id', req.user.id);
   res.json({ ok: true });
+}));
+
+// ---------- Друзья и магазин: уведомления в Telegram ----------
+app.post('/api/friends/notify', auth, limit(20, 600000), wrap(async (req, res) => {
+  const uid = String(req.body.userId || '');
+  const { data: f } = await sb.from('friendships').select('status').eq('user_id', req.user.id).eq('friend_id', uid).maybeSingle();
+  const { data: f2 } = f ? { data: null } : await sb.from('friendships').select('status').eq('user_id', uid).eq('friend_id', req.user.id).maybeSingle();
+  const rel = f || f2;
+  if (!rel) return res.json({ sent: false });
+  const { data: target } = await sb.from('profiles').select('telegram_chat_id, notify_enabled').eq('id', uid).maybeSingle();
+  if (!target?.telegram_chat_id || !target.notify_enabled) return res.json({ sent: false });
+  const me = `${esc(req.profile.name)} (@${esc(req.profile.nickname || '')})`;
+  const text = f?.status === 'pending' ? `👥 <b>${me}</b> хочет добавить вас в друзья. Откройте раздел «Друзья», чтобы принять заявку.` : `✅ <b>${me}</b> теперь ваш друг в ENG.CORE!`;
+  if (isHttps()) await sendKb(target.telegram_chat_id, text, webBtn('Открыть друзей', '/friends')).catch(() => {}); else await sendTg(target.telegram_chat_id, text).catch(() => {});
+  res.json({ sent: true });
+}));
+
+app.post('/api/shop/notify', auth, limit(20, 600000), wrap(async (req, res) => {
+  const { data: o } = await sb.from('shop_orders').select('*').eq('id', String(req.body.orderId || '')).eq('user_id', req.user.id).maybeSingle();
+  if (!o) throw httpErr(404, 'Заказ не найден');
+  const { data: admins } = await sb.from('profiles').select('telegram_chat_id').eq('role', 'admin').not('telegram_chat_id', 'is', null);
+  const text = `🛒 <b>Новый заказ</b>\n${esc(o.item_title)} — ${o.price} LS\nПокупатель: ${esc(req.profile.name)} (@${esc(req.profile.nickname || '')})\n\nАдминка → Магазин → Заказы.`;
+  for (const a of admins || []) await sendTg(a.telegram_chat_id, text).catch(() => {});
+  res.json({ sent: (admins || []).length });
+}));
+
+app.post('/api/admin/order-notify', auth, adminOnly, wrap(async (req, res) => {
+  const { data: o } = await sb.from('shop_orders').select('*, profiles(telegram_chat_id)').eq('id', String(req.body.orderId || '')).maybeSingle();
+  if (!o) throw httpErr(404, 'Заказ не найден');
+  const chat = o.profiles?.telegram_chat_id;
+  if (!chat) return res.json({ sent: false });
+  const text = o.status === 'done' ? `🎁 Ваш заказ «${esc(o.item_title)}» выдан! Спасибо, что учитесь с ENG.CORE.` : o.status === 'cancelled' ? `↩️ Заказ «${esc(o.item_title)}» отменён, ${o.price} LS возвращены на ваш баланс.` : `📦 Статус заказа «${esc(o.item_title)}» обновлён.`;
+  await sendTg(chat, text).catch(() => {});
+  res.json({ sent: true });
+}));
+
+app.post('/api/admin/tick', auth, adminOnly, wrap(async (_req, res) => {
+  lastTick = 0; ticking = false;
+  const report = await tick();
+  res.json({ report });
 }));
 
 app.post('/api/admin/broadcast', auth, adminOnly, wrap(async (req, res) => {

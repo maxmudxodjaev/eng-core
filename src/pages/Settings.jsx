@@ -37,6 +37,7 @@ export default function Settings() {
   const toast = useToast();
   const nav = useNavigate();
   const [name, setName] = useState(profile.name);
+  const [nick, setNick] = useState(profile.nickname || '');
   const [busy, setBusy] = useState('');
   const [waiting, setWaiting] = useState(false);
   const timer = useRef();
@@ -51,6 +52,11 @@ export default function Settings() {
     if (name.trim().length < 2) throw new Error('Имя слишком короткое');
     await q(supabase.from('profiles').update({ name: name.trim() }).eq('id', profile.id));
     await refresh(); toast('Имя сохранено');
+  });
+  const saveNick = () => run('nick', async () => {
+    const { error } = await supabase.rpc('set_nickname', { p_nick: nick });
+    if (error) throw new Error(error.message);
+    await refresh(); toast('Ник сохранён');
   });
   const connect = () => run('tg', async () => {
     const r = await api('/telegram/link', {});
@@ -73,6 +79,11 @@ export default function Settings() {
           <div className="field"><label className="label" htmlFor="nm">Имя</label><input id="nm" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></div>
           <button className="btn btn-primary" onClick={saveName} disabled={busy === 'name' || name.trim() === profile.name}>Сохранить</button>
           {isAdmin && <span className="badge badge-amber" style={{ marginLeft: 12 }}>Администратор</span>}
+          <div className="field" style={{ marginTop: 18 }}>
+            <label className="label" htmlFor="nick">Ник (уникальный, по нему вас найдут друзья)</label>
+            <div className="row gap wrap"><input id="nick" className="input" style={{ flex: '1 1 180px', width: 'auto' }} value={nick} maxLength={20} onChange={(e) => setNick(e.target.value.replace(/^@/, ''))} autoCapitalize="off" spellCheck="false" /><button className="btn btn-soft" onClick={saveNick} disabled={busy === 'nick' || nick.trim().toLowerCase() === (profile.nickname || '')}>Сохранить ник</button></div>
+            <span className="small muted">3–20 символов: латиница, цифры и _</span>
+          </div>
         </div>
         <div className="card">
           <div className="row gap" style={{ marginBottom: 10 }}><div className="level-num" style={{ '--c': '#0ea5e9' }}><Icon name="telegram" /></div><div><h3 style={{ margin: 0 }}>Telegram</h3><span className="small muted">Результаты и напоминания в мессенджере</span></div></div>

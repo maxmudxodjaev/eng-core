@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase.js';
 import { api } from '../lib/api.js';
 import { useAsync, useTitle } from '../lib/hooks.js';
 import { Async, Empty, Icon, Modal, Spinner, useToast } from '../components/ui.jsx';
+import AdminAdd from './AdminAdd.jsx';
 
 const PAGE = 20;
 const SECTIONS = ['grammar', 'vocabulary', 'reading', 'logic', 'practice', 'final', 'ielts_reading', 'ielts_listening'];
@@ -136,6 +137,13 @@ function Users() {
     const { error } = await supabase.from('profiles').update({ role: p.role === 'admin' ? 'user' : 'admin' }).eq('id', p.id);
     if (error) toast(error.message, 'err'); else state.reload();
   };
+  const grant = async (p) => {
+    const a = prompt(`Сколько LS начислить пользователю ${p.name}? (отрицательное число — списать)`, '10');
+    if (a === null || a.trim() === '' || Number.isNaN(Number(a))) return;
+    const reason = prompt('Причина (увидит пользователь в истории):', 'Бонус от администратора') || 'admin';
+    const { error } = await supabase.rpc('admin_grant_ls', { p_user: p.id, p_amount: Math.trunc(Number(a)), p_reason: reason });
+    if (error) toast(error.message, 'err'); else { toast('LS начислены'); state.reload(); }
+  };
   const msg = async (p) => {
     const text = prompt(`Сообщение для ${p.name} (придёт в Telegram):`);
     if (!text) return;
@@ -149,15 +157,17 @@ function Users() {
     <Async state={state} empty={<Empty icon="user" title="Пользователей нет" />}>
       {(rows) => (
         <div className="table-wrap"><table className="tbl">
-          <thead><tr><th>Имя</th><th>Роль</th><th>Уровень</th><th>Тем пройдено</th><th>Telegram</th><th>Создан</th><th /></tr></thead>
+          <thead><tr><th>Имя</th><th>Ник</th><th>LS</th><th>Роль</th><th>Уровень</th><th>Тем пройдено</th><th>Telegram</th><th>Создан</th><th /></tr></thead>
           <tbody>{rows.map((p) => (
             <tr key={p.id}>
               <td><b>{p.name}</b></td>
+              <td>@{p.nickname}</td><td>{p.ls_balance}</td>
               <td><span className={`badge ${p.role === 'admin' ? 'badge-amber' : 'badge-gray'}`}>{p.role}</span></td>
               <td>{p.current_level_id}</td><td>{p.done}</td>
               <td>{p.telegram_chat_id ? `✓ ${p.telegram_username ? '@' + p.telegram_username : ''}` : '—'}</td>
               <td>{new Date(p.created_at).toLocaleDateString('ru-RU')}</td>
               <td style={{ whiteSpace: 'nowrap' }}>
+                <button className="btn btn-sm btn-soft" onClick={() => grant(p)}>LS</button>{' '}
                 <button className="btn btn-sm btn-soft" disabled={!p.telegram_chat_id} onClick={() => msg(p)}>Написать</button>{' '}
                 <button className="btn btn-sm btn-ghost" disabled={p.id === user.id} onClick={() => role(p)}>{p.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>{' '}
                 <button className="icon-btn" disabled={p.id === user.id} aria-label="Удалить" onClick={() => del(p)}><Icon name="trash" size={18} /></button>
@@ -188,6 +198,78 @@ function Broadcast() {
   );
 }
 
+function SchedCheck() {
+  const toast = useToast();
+  const [rep, setRep] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try { const r = await api('/admin/tick', {}); setRep(r.report); } catch (e) { toast(e.message, 'err'); }
+    setBusy(false);
+  };
+  return (
+    <div className="card mt" style={{ maxWidth: 640 }}>
+      <h3>Проверить расписание сейчас</h3>
+      <p className="muted small">Запускает отправку вручную и показывает, что отправлено, а что и почему пропущено.</p>
+      <button className="btn btn-soft" onClick={run} disabled={busy}><Icon name="refresh" size={18} />{busy ? 'Проверяем…' : 'Проверить и отправить'}</button>
+      {rep && (
+        <div className="col" style={{ gap: 8, marginTop: 14 }}>
+          {rep.length === 0 && <span className="muted small">Нет активных сообщений в расписании.</span>}
+          {rep.map((r, i) => (
+            <div key={i} className={`alert ${r.error ? 'alert-error' : r.sent !== undefined ? 'alert-ok' : 'alert-info'}`}>
+              <div>{r.error ? r.error : r.sent !== undefined ? <>✅ <b>{r.name}</b>: отправлено {r.sent} из {r.total}</> : <><b>{r.name}</b>: {r.skipped}</>}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Orders() {
+  const toast = useToast();
+  const state = useAsync(async () => {
+    const { data, error } = await supabase.from('shop_orders').select('*, profiles(name, nickname)').order('created_at', { ascending: false }).limit(100);
+    if (error) throw new Error(`${error.message}. Выполните supabase/update-3.sql`);
+    return data;
+  }, []);
+  const setStatus = async (o, status) => {
+    if (status === 'cancelled' && !confirm('Отменить заказ и вернуть LS пользователю?')) return;
+    const { error } = await supabase.rpc('admin_order_status', { p_order: o.id, p_status: status });
+    if (error) { toast(error.message, 'err'); return; }
+    api('/admin/order-notify', { orderId: o.id }).catch(() => {});
+    toast(status === 'done' ? 'Отмечено как выдано' : 'Заказ отменён, LS возвращены'); state.reload();
+  };
+  const label = { new: 'Новый', done: 'Выдан', cancelled: 'Отменён' };
+  return (
+    <Async state={state} empty={<Empty icon="bag" title="Заказов пока нет" text="Когда пользователи купят подарки, заказы появятся здесь." />}>
+      {(rows) => (
+        <div className="table-wrap"><table className="tbl">
+          <thead><tr><th>Дата</th><th>Покупатель</th><th>Подарок</th><th>LS</th><th>Статус</th><th /></tr></thead>
+          <tbody>{rows.map((o) => (
+            <tr key={o.id}>
+              <td>{new Date(o.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}</td>
+              <td><b>{o.profiles?.name}</b> <span className="muted">@{o.profiles?.nickname}</span></td>
+              <td>{o.item_title}</td><td>{o.price}</td>
+              <td><span className={`badge ${o.status === 'done' ? 'badge-green' : o.status === 'new' ? 'badge-amber' : 'badge-gray'}`}>{label[o.status]}</span></td>
+              <td style={{ whiteSpace: 'nowrap' }}>{o.status === 'new' && <><button className="btn btn-sm btn-primary" onClick={() => setStatus(o, 'done')}>Выдано</button>{' '}<button className="btn btn-sm btn-ghost" onClick={() => setStatus(o, 'cancelled')}>Отменить</button></>}</td>
+            </tr>))}</tbody>
+        </table></div>
+      )}
+    </Async>
+  );
+}
+
+function ShopAdmin() {
+  const [sub, setSub] = useState('orders');
+  return (
+    <>
+      <div className="tabs mb"><button className={`tab ${sub === 'orders' ? 'active' : ''}`} onClick={() => setSub('orders')}>Заказы</button><button className={`tab ${sub === 'items' ? 'active' : ''}`} onClick={() => setSub('items')}>Подарки в магазине</button></div>
+      {sub === 'orders' ? <Orders /> : <Crud key="shop" table="shop_items" {...F.shop_items} />}
+    </>
+  );
+}
+
 function Overview() {
   const tables = ['profiles', 'levels', 'topics', 'exercises', 'words', 'attempts', 'entry_attempts'];
   const labels = { profiles: 'Пользователи', levels: 'Уровни', topics: 'Темы', exercises: 'Задания', words: 'Слова', attempts: 'Попытки практики', entry_attempts: 'Вступительные тесты' };
@@ -213,6 +295,10 @@ const F = {
   words: { search: 'en', cols: ['level_id', 'en', 'ru', 'transcription', 'pos'], filters: [{ key: 'level_id', label: 'Уровень', options: levelOpts }], defaults: { level_id: 1, position: 0 }, fields: [
     { key: 'level_id', label: 'Уровень', type: 'select', options: levelOpts }, { key: 'en', label: 'Слово (EN)', required: true }, { key: 'ru', label: 'Перевод', required: true },
     { key: 'transcription', label: 'Транскрипция' }, { key: 'pos', label: 'Часть речи' }, { key: 'example', label: 'Пример', type: 'textarea' }, { key: 'position', label: 'Порядок', type: 'number' }] },
+  shop_items: { cols: ['emoji', 'title', 'price', 'stock', 'active'], defaults: { emoji: '🎁', price: 50, active: true, position: 0 }, fields: [
+    { key: 'emoji', label: 'Значок (эмодзи)' }, { key: 'title', label: 'Название подарка', required: true }, { key: 'description', label: 'Описание', type: 'textarea' },
+    { key: 'price', label: 'Цена в LS', type: 'number', required: true }, { key: 'stock', label: 'Количество в наличии (пусто = без ограничений)', type: 'number', nullable: true },
+    { key: 'position', label: 'Порядок', type: 'number' }, { key: 'active', label: 'Показывать в магазине', type: 'checkbox' }] },
   scheduled_messages: { cols: ['title', 'send_time', 'repeat', 'send_date', 'active', 'last_sent_on'], defaults: { repeat: 'daily', send_time: '12:00', tz_offset: 300, active: true }, fields: [
     { key: 'title', label: 'Заголовок (необязательно)' }, { key: 'text', label: 'Текст сообщения', type: 'textarea', required: true },
     { key: 'send_time', label: 'Время отправки (ЧЧ:ММ)', required: true }, { key: 'tz_offset', label: 'Часовой пояс, минуты от UTC (Ташкент = 300)', type: 'number' },
@@ -222,7 +308,7 @@ const F = {
     { key: 'section', label: 'Раздел', type: 'select', options: opts(['writing', 'speaking']) }, { key: 'part', label: 'Часть (Task 1 / Part 2)' }, { key: 'title', label: 'Название', required: true },
     { key: 'prompt', label: 'Задание', type: 'textarea', required: true }, { key: 'min_words', label: 'Мин. слов', type: 'number' }, { key: 'tips', label: 'Советы (markdown)', type: 'textarea' }, { key: 'position', label: 'Порядок', type: 'number' }] },
 };
-const TABS = [['overview', 'Обзор'], ['users', 'Пользователи'], ['levels', 'Уровни'], ['topics', 'Темы и уроки'], ['exercises', 'Задания'], ['words', 'Словари'], ['ielts_tasks', 'IELTS'], ['broadcast', 'Рассылки']];
+const TABS = [['add', '➕ Добавить'], ['overview', 'Обзор'], ['shop', 'Магазин'], ['users', 'Пользователи'], ['levels', 'Уровни'], ['topics', 'Все темы'], ['exercises', 'Все задания'], ['words', 'Все слова'], ['ielts_tasks', 'IELTS'], ['broadcast', 'Рассылки']];
 
 function Claim() {
   const { refresh } = useAuth();
@@ -248,7 +334,7 @@ function Claim() {
 export default function Admin() {
   useTitle('Админ-панель');
   const { isAdmin, loading } = useAuth();
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState('add');
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   if (loading) return <Spinner />;
   if (!isAdmin) return <Claim />;
@@ -256,9 +342,11 @@ export default function Admin() {
     <>
       <div className="page-head"><div><h1>Админ-панель</h1><p className="muted">Управление пользователями, уровнями, темами, заданиями и словарями.</p></div></div>
       <div className="tabs mb">{TABS.map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+      {tab === 'add' && <AdminAdd />}
       {tab === 'overview' && <Overview />}
       {tab === 'users' && <Users />}
-      {tab === 'broadcast' && <><Broadcast /><h3 className="mt-lg">Расписание: автоматические сообщения</h3><p className="muted small">Сообщение уйдёт всем с подключённым Telegram в указанное время. «daily» — каждый день, «once» — один раз в указанную дату. Часовой пояс: минуты от UTC (Ташкент = 300).</p><Crud key="sched" table="scheduled_messages" order="created_at" {...F.scheduled_messages} /></>}
+      {tab === 'shop' && <ShopAdmin />}
+      {tab === 'broadcast' && <><Broadcast /><SchedCheck /><h3 className="mt-lg">Расписание: автоматические сообщения</h3><p className="muted small">Сообщение уйдёт всем с подключённым Telegram в указанное время. «daily» — каждый день, «once» — один раз в указанную дату. Часовой пояс: минуты от UTC (Ташкент = 300).</p><Crud key="sched" table="scheduled_messages" order="created_at" {...F.scheduled_messages} /></>}
       {F[tab] && <Crud key={tab} table={tab} {...F[tab]} />}
     </>
   );
