@@ -5,6 +5,7 @@ import { api } from '../lib/api.js';
 import { useAsync, useTitle } from '../lib/hooks.js';
 import { Async, Empty, Icon, Modal, Spinner, useToast } from '../components/ui.jsx';
 import AdminAdd from './AdminAdd.jsx';
+import { Stats, Feed, BlitzGames, UserDetail } from './AdminInsight.jsx';
 
 const PAGE = 20;
 const SECTIONS = ['grammar', 'vocabulary', 'reading', 'logic', 'practice', 'final', 'ielts_reading', 'ielts_listening'];
@@ -123,7 +124,7 @@ function EditForm({ title, fields, initial, onClose, onSave }) {
   );
 }
 
-function Users() {
+function Users({ onUser }) {
   const toast = useToast();
   const { user } = useAuth();
   const state = useAsync(async () => {
@@ -167,6 +168,7 @@ function Users() {
               <td>{p.telegram_chat_id ? `✓ ${p.telegram_username ? '@' + p.telegram_username : ''}` : '—'}</td>
               <td>{new Date(p.created_at).toLocaleDateString('ru-RU')}</td>
               <td style={{ whiteSpace: 'nowrap' }}>
+                <button className="btn btn-sm btn-primary" onClick={() => onUser(p.id)}>Подробно</button>{' '}
                 <button className="btn btn-sm btn-soft" onClick={() => grant(p)}>LS</button>{' '}
                 <button className="btn btn-sm btn-soft" disabled={!p.telegram_chat_id} onClick={() => msg(p)}>Написать</button>{' '}
                 <button className="btn btn-sm btn-ghost" disabled={p.id === user.id} onClick={() => role(p)}>{p.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button>{' '}
@@ -179,20 +181,69 @@ function Users() {
   );
 }
 
+const TG_DEFAULT = '@maxmudxodjaev';
+// Готовые шаблоны: {поле} подставляется из формы ниже
+const TEMPLATES = [
+  { id: 'error', icon: '⚠️', title: 'Ошибка / сбой', fields: [['reason', 'Причина', 'сервер временно недоступен'], ['when', 'Когда исправим', 'в течение часа']],
+    text: '⚠️ Технические неполадки\n\nСейчас {reason}. Мы уже работаем над исправлением.\nОжидаемое время восстановления: {when}.\n\nПриносим извинения за неудобства и благодарим за терпение! 🙏' },
+  { id: 'fixed', icon: '✅', title: 'Всё исправлено', fields: [['what', 'Что было исправлено', 'ошибка с заданиями']],
+    text: '✅ Всё исправлено!\n\nМы устранили проблему: {what}. Бот и приложение снова работают в штатном режиме.\n\nСпасибо, что вы с нами! 🚀' },
+  { id: 'help', icon: '🆘', title: 'Столкнулись с проблемой — пишите', fields: [['tg', 'Telegram администратора', TG_DEFAULT]],
+    text: '🆘 Столкнулись с проблемой?\n\nЕсли что-то не работает, не открывается задание или вы нашли ошибку, напишите администратору: {tg}\n\nМы быстро поможем! 🙌' },
+  { id: 'maint', icon: '🛠', title: 'Технические работы', fields: [['when', 'Когда', 'сегодня в 23:00'], ['dur', 'Сколько займёт', '30 минут']],
+    text: '🛠 Технические работы\n\n{when} приложение будет недоступно примерно {dur}. Мы улучшаем платформу.\n\nСпасибо за понимание! 💙' },
+  { id: 'update', icon: '🚀', title: 'Обновление / новая функция', fields: [['what', 'Что нового', 'мини-игра CORE BLITZ'], ['how', 'Где найти', 'раздел «CORE BLITZ» в меню']],
+    text: '🚀 Новое в ENG.CORE!\n\nМы добавили: {what}.\nГде найти: {how}.\n\nЗаходите и пробуйте! ✨' },
+  { id: 'promo', icon: '🎁', title: 'Акция / конкурс LS', fields: [['what', 'Условия', 'двойные LS за каждое задание'], ['until', 'До какого числа', '31 декабря']],
+    text: '🎁 Акция в ENG.CORE!\n\n{what}.\nДействует до: {until}.\n\nУспейте заработать LS и обменять их на подарки в магазине! 🪙' },
+  { id: 'remind', icon: '📚', title: 'Мотивация заниматься', fields: [['tg', 'Telegram для вопросов', TG_DEFAULT]],
+    text: '📚 Время заниматься!\n\nСегодня достаточно 10 минут: пройдите тему на карте пути или сыграйте в CORE BLITZ.\nМаленькие шаги каждый день дают большой результат 💪\n\nВопросы — {tg}' },
+  { id: 'holiday', icon: '🎄', title: 'Поздравление с праздником', fields: [['holiday', 'Праздник', 'Новым годом'], ['wish', 'Пожелание', 'новых знаний и больших побед в английском']],
+    text: '🎄 Поздравляем с {holiday}!\n\nЖелаем вам {wish}. Команда ENG.CORE всегда рядом! ❄️' },
+  { id: 'warn', icon: '🔔', title: 'Предупреждение об обновлении (с именем)', fields: [['when', 'Когда', 'в течение дня']],
+    text: 'Уважаемый(ая) {name}! 👋\n\nХотим предупредить: {when} в ENG.CORE появится большое обновление.\n\n🗺 Путь обучения: темы в виде карты, звёзды и сундуки с наградой в LS 🪙\n🔁 Повторение: работа над ошибками и слова\n⚡ CORE BLITZ: новая мини-игра на 2 минуты против соперников. Призы: 🥇 15 LS · 🥈 8 LS · 🥉 4 LS, плюс таблица лидеров\n📱 Новое меню: Путь, Повторение, CORE BLITZ, Друзья и «Ещё»\n\nЕсли приложение на минуту обновится или попросит перезайти, это нормально.\nВопросы: @maxmudxodjaev 💙' },
+  { id: 'custom', icon: '✏️', title: 'Свой текст', fields: [], text: '' },
+];
+const fillTpl = (tpl, vals) => tpl.text.replace(/\{(\w+)\}/g, (_, k) => (vals[k] || '').trim() || `{${k}}`);
+
 function Broadcast() {
   const toast = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [tpl, setTpl] = useState(null);
+  const [vals, setVals] = useState({});
+  const pick = (t) => {
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(`tpl:${t.id}`) || '{}'); } catch { /* ignore */ }
+    const v = Object.fromEntries(t.fields.map(([k, , d]) => [k, saved[k] ?? d]));
+    setTpl(t); setVals(v); setText(fillTpl(t, v));
+  };
+  const change = (k, v) => {
+    const nv = { ...vals, [k]: v };
+    setVals(nv); setText(fillTpl(tpl, nv));
+    try { localStorage.setItem(`tpl:${tpl.id}`, JSON.stringify(nv)); } catch { /* ignore */ }
+  };
   const send = async () => {
+    if (/\{(?!name\}|имя\})\w+\}/.test(text) && !confirm('В тексте остались незаполненные {поля}. Всё равно отправить?')) return;
     setBusy(true);
-    try { const r = await api('/admin/broadcast', { text }); toast(`Отправлено: ${r.sent} из ${r.total}`); setText(''); } catch (e) { toast(e.message, 'err'); }
+    try { const r = await api('/admin/broadcast', { text }); toast(`Отправлено: ${r.sent} из ${r.total}`); setText(''); setTpl(null); } catch (e) { toast(e.message, 'err'); }
     setBusy(false);
   };
   return (
-    <div className="card" style={{ maxWidth: 640 }}>
+    <div className="card" style={{ maxWidth: 680 }}>
       <h3>Рассылка в Telegram</h3>
-      <p className="muted small">Сообщение получат все пользователи с подключённым Telegram и включёнными уведомлениями.</p>
-      <textarea className="textarea" value={text} maxLength={1500} onChange={(e) => setText(e.target.value)} placeholder="Текст сообщения…" />
+      <p className="muted small">Выберите шаблон, заполните поля, и текст соберётся сам. Его можно поправить вручную. Получат все с подключённым Telegram и включёнными уведомлениями. {name} заменится именем каждого получателя.</p>
+      <div className="row wrap mb" style={{ gap: 8 }}>
+        {TEMPLATES.map((t) => <button key={t.id} type="button" className={`chip ${tpl?.id === t.id ? 'chip-on' : ''}`} onClick={() => pick(t)}>{t.icon} {t.title}</button>)}
+      </div>
+      {tpl && tpl.fields.length > 0 && (
+        <div className="stack mb">
+          {tpl.fields.map(([k, label]) => (
+            <label key={k} className="field"><span className="small muted">{label}</span>
+              <input className="input" value={vals[k] ?? ''} onChange={(e) => change(k, e.target.value)} /></label>
+          ))}
+        </div>
+      )}
+      <textarea className="textarea" rows={8} value={text} maxLength={1500} onChange={(e) => setText(e.target.value)} placeholder="Текст сообщения…" />
       <button className="btn btn-primary mt" disabled={busy || !text.trim()} onClick={send}><Icon name="send" size={18} />{busy ? 'Отправка…' : 'Отправить'}</button>
     </div>
   );
@@ -308,7 +359,7 @@ const F = {
     { key: 'section', label: 'Раздел', type: 'select', options: opts(['writing', 'speaking']) }, { key: 'part', label: 'Часть (Task 1 / Part 2)' }, { key: 'title', label: 'Название', required: true },
     { key: 'prompt', label: 'Задание', type: 'textarea', required: true }, { key: 'min_words', label: 'Мин. слов', type: 'number' }, { key: 'tips', label: 'Советы (markdown)', type: 'textarea' }, { key: 'position', label: 'Порядок', type: 'number' }] },
 };
-const TABS = [['add', '➕ Добавить'], ['broadcast', '📣 Рассылки'], ['users', 'Пользователи'], ['shop', 'Магазин'], ['overview', 'Обзор'], ['levels', 'Уровни'], ['topics', 'Все темы'], ['exercises', 'Все задания'], ['words', 'Все слова'], ['ielts_tasks', 'IELTS']];
+const TABS = [['add', '➕ Добавить'], ['broadcast', '📣 Рассылки'], ['users', 'Пользователи'], ['stats', '📊 Статистика'], ['feed', '🕒 Лента'], ['blitz', '⚡ BLITZ'], ['shop', 'Магазин'], ['overview', 'Обзор'], ['levels', 'Уровни'], ['topics', 'Все темы'], ['exercises', 'Все задания'], ['words', 'Все слова'], ['ielts_tasks', 'IELTS']];
 
 function Claim() {
   const { refresh } = useAuth();
@@ -335,6 +386,7 @@ export default function Admin() {
   useTitle('Админ-панель');
   const { isAdmin, loading } = useAuth();
   const [tab, setTab] = useState('add');
+  const [detail, setDetail] = useState(null);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   if (loading) return <Spinner />;
   if (!isAdmin) return <Claim />;
@@ -344,7 +396,11 @@ export default function Admin() {
       <div className="tabs mb">{TABS.map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'add' && <AdminAdd />}
       {tab === 'overview' && <Overview />}
-      {tab === 'users' && <Users />}
+      {tab === 'users' && <Users onUser={setDetail} />}
+      {tab === 'stats' && <Stats />}
+      {tab === 'feed' && <Feed onUser={setDetail} />}
+      {tab === 'blitz' && <BlitzGames />}
+      {detail && <UserDetail id={detail} onClose={() => setDetail(null)} />}
       {tab === 'shop' && <ShopAdmin />}
       {tab === 'broadcast' && <><Broadcast /><SchedCheck /><h3 className="mt-lg">Расписание: автоматические сообщения</h3><p className="muted small">Сообщение уйдёт всем с подключённым Telegram в указанное время. «daily» — каждый день, «once» — один раз в указанную дату. Часовой пояс: минуты от UTC (Ташкент = 300).</p><Crud key="sched" table="scheduled_messages" order="created_at" {...F.scheduled_messages} /></>}
       {F[tab] && <Crud key={tab} table={tab} {...F[tab]} />}

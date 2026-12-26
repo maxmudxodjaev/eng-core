@@ -501,9 +501,11 @@ app.post('/api/admin/tick', auth, adminOnly, wrap(async (_req, res) => {
 app.post('/api/admin/broadcast', auth, adminOnly, wrap(async (req, res) => {
   const text = String(req.body.text || '').slice(0, 1500).trim();
   if (!text) throw httpErr(400, 'Пустой текст');
-  const { data } = await sb.from('profiles').select('telegram_chat_id').not('telegram_chat_id', 'is', null).eq('notify_enabled', true);
+  const { data } = await sb.from('profiles').select('telegram_chat_id,name').not('telegram_chat_id', 'is', null).eq('notify_enabled', true);
   let sent = 0;
-  for (const u of data || []) { try { await sendTg(u.telegram_chat_id, `📣 ${esc(text)}`); sent++; } catch { /* пропускаем */ } }
+  // {name} / {имя} подставляется именем каждого пользователя
+  const personal = (n) => esc(text).replace(/\{(name|имя)\}/gi, esc(String(n || '').trim() || 'друг'));
+  for (const u of data || []) { try { await sendTg(u.telegram_chat_id, personal(u.name)); sent++; } catch { /* пропускаем */ } }
   res.json({ sent, total: data?.length || 0 });
 }));
 

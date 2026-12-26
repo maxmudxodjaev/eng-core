@@ -17,7 +17,7 @@ export default function Layout() {
   const { profile, isAdmin } = useAuth();
   const loc = useLocation();
   const navigate = useNavigate();
-  const ROOTS = ['/dashboard', '/levels', '/plan', '/vocabulary', '/ielts', '/friends', '/shop', '/settings', '/admin'];
+  const ROOTS = ['/path', '/review', '/blitz', '/friends', '/more', '/dashboard', '/levels', '/plan', '/vocabulary', '/ielts', '/shop', '/settings', '/admin'];
   useEffect(() => {
     if (!inTelegram || !tg.BackButton) return undefined;
     const back = () => navigate(-1);
@@ -26,20 +26,17 @@ export default function Layout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.pathname]);
   const nav = [
-    { to: '/dashboard', label: 'Кабинет', icon: 'home', m: true },
-    { to: '/plan', label: 'План', icon: 'clock', m: true },
-    { to: '/levels', label: 'Уровни', icon: 'layers', m: true },
-    { to: '/friends', label: 'Друзья', icon: 'users', m: true },
-    { to: '/shop', label: 'Магазин', icon: 'bag', m: true },
-    { to: '/vocabulary', label: 'Словарь', icon: 'book' },
-    { to: '/ielts', label: 'IELTS', icon: 'trophy' },
-    ...(isAdmin ? [{ to: '/admin', label: 'Админ', icon: 'shield' }] : []),
+    { to: '/path', label: 'Путь', icon: 'target' },
+    { to: '/review', label: 'Повторение', icon: 'refresh' },
+    { to: '/blitz', label: 'CORE BLITZ', icon: 'sparkles' },
+    { to: '/friends', label: 'Друзья', icon: 'users' },
+    { to: '/more', label: 'Ещё', icon: 'layers' },
   ];
   return (
     <div className="app">
       <header className="topbar">
         <div className="container topbar-in">
-          <Logo to="/dashboard" />
+          <Logo to="/path" />
           <nav className="nav-desktop">
             {nav.map((n) => <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>{n.label}</NavLink>)}
           </nav>
@@ -56,12 +53,11 @@ export default function Layout() {
         <Outlet />
       </main>
       <nav className="nav-mobile" aria-label="Навигация">
-        {nav.filter((n) => n.m).map((n) => (
+        {nav.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-m ${isActive ? 'active' : ''}`}>
             <Icon name={n.icon} size={22} /><span>{n.label}</span>
           </NavLink>
         ))}
-        <NavLink to="/settings" className={({ isActive }) => `nav-m ${isActive ? 'active' : ''}`}><Icon name="settings" size={22} /><span>Профиль</span></NavLink>
       </nav>
     </div>
   );

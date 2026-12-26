@@ -45,7 +45,7 @@ export default function Landing() {
 
   if (!configured) return <Setup />;
   if (loading && !user) return <Spinner />;
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user) return <Navigate to="/path" replace />;
 
   if (inTelegram && !skipTg) {
     return (
@@ -71,7 +71,7 @@ export default function Landing() {
     e.preventDefault();
     if (!canSubmit) return;
     setBusy(true); setErr('');
-    try { await (up ? signUp(login, pass) : signIn(login, pass)); nav('/dashboard'); } catch (x) { setErr(x.message); setBusy(false); }
+    try { await (up ? signUp(login, pass) : signIn(login, pass)); nav('/path'); } catch (x) { setErr(x.message); setBusy(false); }
   };
 
   return (

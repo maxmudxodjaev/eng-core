@@ -13,7 +13,12 @@ import Vocabulary from './pages/Vocabulary.jsx';
 import Ielts from './pages/Ielts.jsx';
 import IeltsTask from './pages/IeltsTask.jsx';
 import Snow from './components/Snow.jsx';
+import Garland from './components/Garland.jsx';
 import Plan from './pages/Plan.jsx';
+import Path from './pages/Path.jsx';
+import Review from './pages/Review.jsx';
+import More from './pages/More.jsx';
+import Blitz from './pages/Blitz.jsx';
 import Friends from './pages/Friends.jsx';
 import Shop from './pages/Shop.jsx';
 import Settings from './pages/Settings.jsx';
@@ -35,10 +40,15 @@ function Protected({ children }) {
 export default function App() {
   return (
     <>
+    <Garland />
     <Snow />
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route element={<Protected><Layout /></Protected>}>
+        <Route path="/path" element={<Path />} />
+        <Route path="/review" element={<Review />} />
+        <Route path="/more" element={<More />} />
+        <Route path="/blitz" element={<Blitz />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/levels" element={<Levels />} />
         <Route path="/levels/:slug" element={<Level />} />
