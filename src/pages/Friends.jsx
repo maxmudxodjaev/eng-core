@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/Auth.jsx';
 import { useAsync, useTitle } from '../lib/hooks.js';
 import { supabase } from '../lib/supabase.js';
 import { api } from '../lib/api.js';
 import { Async, Empty, Icon, Modal, useToast } from '../components/ui.jsx';
 import LsCoin from '../components/LsCoin.jsx';
+import { THEMES, themeOf, useInvites } from '../lib/blitz.js';
 
 const rpc = async (name, args) => {
   const { data, error } = await supabase.rpc(name, args);
@@ -29,6 +31,10 @@ export default function Friends() {
   const [found, setFound] = useState(undefined);
   const [busy, setBusy] = useState('');
   const [view, setView] = useState(null);
+  const [duel, setDuel] = useState(null);
+  const [duelTheme, setDuelTheme] = useState('mix');
+  const nav = useNavigate();
+  const [invites, setInvites] = useInvites(true, 3000);
   const state = useAsync(() => rpc('my_friends'), []);
   const lv = (id) => levels.find((l) => l.id === id)?.title || '—';
 
@@ -53,6 +59,18 @@ export default function Friends() {
   });
   const remove = (c) => { if (!confirm(`Удалить @${c.nickname} из друзей?`)) return; run('rm', async () => { await rpc('friend_remove', { p_user: c.id }); setView(null); state.reload(); toast('Удалено из друзей'); }); };
   const copy = () => { navigator.clipboard?.writeText(`@${profile.nickname}`); toast('Ник скопирован'); };
+
+  const sendInvite = () => run('duel', async () => {
+    const m = await rpc('blitz_invite', { p_friend: duel.id, p_theme: duelTheme });
+    api('/blitz/notify', { userId: duel.id, theme: duelTheme }).catch(() => {});
+    setDuel(null); setView(null);
+    nav(`/blitz?match=${m}`);
+  });
+  const answerInvite = (inv, ok) => run('inv', async () => {
+    const m = await rpc('blitz_invite_respond', { p_invite: inv.id, p_accept: ok });
+    setInvites((l) => l.filter((x) => x.id !== inv.id));
+    if (ok && m) nav(`/blitz?match=${m}`);
+  });
 
   const rel = { none: 'Добавить в друзья', pending_out: 'Заявка отправлена', pending_in: 'Принять заявку', friends: 'Уже друзья', self: 'Это вы' };
 
@@ -85,6 +103,14 @@ export default function Friends() {
           </div>
         )}
       </form>
+
+      {invites.map((inv) => (
+        <div key={inv.id} className="card mb duel-invite">
+          <div className="grow"><b>⚔️ {inv.name} зовёт вас в CORE BLITZ</b><div className="small muted">Тема: {themeOf(inv.theme).icon} {themeOf(inv.theme).title} · 10 вопросов, 2 минуты</div></div>
+          <button className="btn btn-primary btn-sm" disabled={busy === 'inv'} onClick={() => answerInvite(inv, true)}>Принять</button>
+          <button className="btn btn-ghost btn-sm" disabled={busy === 'inv'} onClick={() => answerInvite(inv, false)}>Отклонить</button>
+        </div>
+      ))}
 
       <Async state={state}>
         {(d) => (
@@ -132,7 +158,20 @@ export default function Friends() {
             ))}
           </div>
           <p className="muted small" style={{ marginTop: 14 }}>Был(а) в сети: {ago(view.last_active_at)} · В ENG.CORE с {new Date(view.created_at).toLocaleDateString('ru-RU')}</p>
-          <button className="btn btn-danger btn-sm" onClick={() => remove(view)}>Удалить из друзей</button>
+          <div className="row gap wrap" style={{ marginTop: 6 }}>
+            <button className="btn btn-primary" onClick={() => { setDuel(view); setDuelTheme('mix'); }}>⚔️ Матч с другом</button>
+            <button className="btn btn-danger btn-sm" onClick={() => remove(view)}>Удалить из друзей</button>
+          </div>
+        </Modal>
+      )}
+    
+      {duel && (
+        <Modal title={`Матч с ${duel.name}`} onClose={() => setDuel(null)}>
+          <p className="muted" style={{ marginTop: 0 }}>Выберите тему. Друг получит приглашение, и игра начнётся, как только он его примет (ждём до 2 минут).</p>
+          <div className="blitz-themes">
+            {THEMES.map((t) => <button key={t.id} type="button" className={`chip ${duelTheme === t.id ? 'chip-on' : ''}`} onClick={() => setDuelTheme(t.id)}>{t.icon} {t.title}</button>)}
+          </div>
+          <button className="btn btn-primary btn-lg mt" disabled={busy === 'duel'} onClick={sendInvite}>Пригласить<Icon name="send" size={18} /></button>
         </Modal>
       )}
     </>

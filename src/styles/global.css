@@ -608,3 +608,56 @@ a { color: var(--ink); }
 .p-chest.locked { background: #1f4a47; color: #7fa9a3; box-shadow: 0 6px 0 #0f2e2c; }
 .blitz-hero { background-image: radial-gradient(rgba(255,255,255,.1) 1.2px, transparent 1.6px), linear-gradient(135deg, #0f5f52, #052a27); background-size: 30px 30px, auto; }
 .ls-chip { border-color: rgba(242,177,52,.55); }
+
+/* ===== Урок на доске ===== */
+.lesson { max-width: 900px; margin: 0 auto; }
+.lesson-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; }
+.lesson-dots { display: flex; gap: 6px; flex-wrap: wrap; }
+.lesson-dots i { width: 22px; height: 6px; border-radius: 9px; background: var(--border); }
+.lesson-dots i.done { background: #19a98e; } .lesson-dots i.on { background: #f2b134; width: 34px; }
+.lesson-stage { display: flex; gap: 14px; align-items: flex-end; }
+.lesson-mascot { flex: none; width: 170px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.lesson-bubble { position: relative; background: #fff; border: 1.5px solid var(--border); border-radius: 16px; padding: 9px 12px; font-size: .82rem; font-weight: 600; text-align: center; box-shadow: 0 8px 18px -12px rgba(10,38,36,.5); }
+.lesson-bubble::after { content: ''; position: absolute; bottom: -7px; left: 50%; width: 12px; height: 12px; background: #fff; border-right: 1.5px solid var(--border); border-bottom: 1.5px solid var(--border); transform: translateX(-50%) rotate(45deg); }
+.board { flex: 1; min-height: 340px; border-radius: 18px; border: 10px solid #9a6a36; background: radial-gradient(600px 300px at 20% 0%, rgba(255,255,255,.07), transparent 70%), #0f3d36; box-shadow: inset 0 0 40px rgba(0,0,0,.45), 0 20px 40px -22px rgba(10,38,36,.7); cursor: pointer; position: relative; }
+.board-in { padding: 20px 22px; color: #eef7f3; font-size: 1.12rem; line-height: 1.55; text-shadow: 0 0 1px rgba(255,255,255,.4); }
+.board-kicker { font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: #9fd8c9; margin-bottom: 6px; }
+.board-h { font-size: 1.35rem; font-weight: 800; color: #ffd566; border-bottom: 2px dashed rgba(255,255,255,.3); display: inline-block; margin-bottom: 10px; padding-bottom: 2px; }
+.board-line { margin: 4px 0; min-height: 1.5em; }
+.board-line.big { font-size: 1.7rem; font-weight: 800; line-height: 1.25; margin-bottom: 10px; }
+.board-line.bul { padding-left: 22px; position: relative; }
+.board-line.bul::before { content: '✦'; position: absolute; left: 0; color: #ff8fa6; }
+.board-line.en { font-weight: 700; margin-top: 10px; }
+.board-line.ru { color: #a8d9cd; padding-left: 4px; }
+.ch-hl { color: #ffd566; font-weight: 800; } .ch-ex { color: #8fdcff; font-style: italic; }
+.board-say { margin-left: 10px; background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 999px; width: 28px; height: 28px; vertical-align: middle; cursor: pointer; }
+.board-final { text-align: center; padding: 40px 0; }
+.board-big { font-size: 2rem; font-weight: 800; color: #ffd566; margin-bottom: 8px; }
+.dots i { font-style: normal; animation: dot 1.2s infinite; } .dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes dot { 50% { opacity: .2; } }
+.lesson-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 16px; }
+.center { text-align: center; margin-top: 12px; }
+@media (max-width: 720px) { .lesson-stage { flex-direction: column; align-items: stretch; } .lesson-mascot { width: 100%; flex-direction: row; align-items: center; } .lesson-mascot svg { width: 96px; height: 96px; flex: none; } .lesson-bubble::after { display: none; } .board { min-height: 300px; border-width: 7px; } .board-in { padding: 14px; font-size: 1rem; } .board-line.big { font-size: 1.35rem; } }
+/* Аксель */
+.mascot { overflow: visible; animation: mxBob 3s ease-in-out infinite; }
+.mx-eyes { transform-origin: 100px 87px; animation: mxBlink 4.5s infinite; }
+.mx-gills-l { animation: mxGillL 2.4s ease-in-out infinite; } .mx-gills-r { animation: mxGillR 2.4s ease-in-out infinite; }
+.mx-mouth { opacity: 0; transform-origin: 100px 115px; }
+.mascot.talking .mx-mouth { opacity: 1; animation: mxTalk .28s ease-in-out infinite alternate; }
+.mascot.talking .mx-mouth-s { opacity: 0; }
+.mascot.talking .mx-pointer { animation: mxPoint .6s ease-in-out infinite alternate; }
+@keyframes mxBob { 50% { transform: translateY(-5px); } }
+@keyframes mxBlink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+@keyframes mxGillL { 50% { transform: rotate(7deg); } } @keyframes mxGillR { 50% { transform: rotate(-7deg); } }
+@keyframes mxTalk { from { transform: scaleY(.4); } to { transform: scaleY(1.2); } }
+@keyframes mxPoint { to { transform: rotate(-12deg); } }
+@media (prefers-reduced-motion: reduce) { .mascot, .mx-eyes, .mx-gills-l, .mx-gills-r { animation: none; } }
+
+/* матч с другом / темы BLITZ */
+.blitz-themes { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.blitz-hero .chip { background: rgba(255,255,255,.1); color: #e9f3f0; border-color: rgba(255,255,255,.18); }
+.blitz-hero .chip-on { background: #f2b134; color: #1b1f24; border-color: #f2b134; }
+.duel-invite { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 2px solid #f2b134; background: #fffaf0; }
+.nav-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e11d48; margin-left: 5px; box-shadow: 0 0 0 3px rgba(225,29,72,.2); vertical-align: middle; animation: pnPulse 1.4s infinite; }
+.nav-m { position: relative; }
+.nav-m .nav-dot { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; }

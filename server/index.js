@@ -122,6 +122,18 @@ app.post('/api/ai/explain', auth, limit(20, 600000), wrap(async (req, res) => {
   res.json({ content, cached: false });
 }));
 
+app.post('/api/ai/memo', auth, limit(30, 600000), wrap(async (req, res) => {
+  const topic = await loadTopic(req, req.body.topicId);
+  const { data: cached } = await sb.from('ai_memo').select('content').eq('topic_id', topic.id).maybeSingle();
+  if (cached) return res.json({ content: cached.content, cached: true });
+  const content = await callAI([
+    { role: 'system', content: SYSTEM(topic.level_id, 'Ты пишешь короткие запоминалки для школьной доски.') },
+    { role: 'user', content: `${topicBrief(topic)}\n\nПридумай запоминалку для этой темы: 3 короткие строки на русском. Каждая строка до 90 символов, без заголовков и списков. Строка 1 — главное правило в одной фразе. Строка 2 — ассоциация или рифма для запоминания. Строка 3 — совет, как быстро проверить себя. Примеры на английском пиши *курсивом*.` },
+  ], { maxTokens: 300 });
+  await sb.from('ai_memo').upsert({ topic_id: topic.id, content, updated_at: new Date().toISOString() });
+  res.json({ content, cached: false });
+}));
+
 app.post('/api/ai/chat', auth, limit(30, 600000), wrap(async (req, res) => {
   const topic = await loadTopic(req, req.body.topicId);
   const history = (Array.isArray(req.body.messages) ? req.body.messages : []).slice(-8).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 1200) }));
@@ -470,6 +482,18 @@ app.post('/api/friends/notify', auth, limit(20, 600000), wrap(async (req, res) =
   const me = `${esc(req.profile.name)} (@${esc(req.profile.nickname || '')})`;
   const text = f?.status === 'pending' ? `👥 <b>${me}</b> хочет добавить вас в друзья. Откройте раздел «Друзья», чтобы принять заявку.` : `✅ <b>${me}</b> теперь ваш друг в ENG.CORE!`;
   if (isHttps()) await sendKb(target.telegram_chat_id, text, webBtn('Открыть друзей', '/friends')).catch(() => {}); else await sendTg(target.telegram_chat_id, text).catch(() => {});
+  res.json({ sent: true });
+}));
+
+app.post('/api/blitz/notify', auth, limit(20, 600000), wrap(async (req, res) => {
+  const uid = String(req.body.userId || '');
+  const { data: fr } = await sb.from('friendships').select('status').eq('status', 'accepted')
+    .or(`and(user_id.eq.${req.user.id},friend_id.eq.${uid}),and(user_id.eq.${uid},friend_id.eq.${req.user.id})`).maybeSingle();
+  if (!fr) return res.json({ sent: false });
+  const { data: target } = await sb.from('profiles').select('telegram_chat_id, notify_enabled').eq('id', uid).maybeSingle();
+  if (!target?.telegram_chat_id || !target.notify_enabled) return res.json({ sent: false });
+  const text = `⚔️ <b>${esc(req.profile.name)}</b> зовёт вас сыграть в CORE BLITZ! Откройте «Друзья» и примите приглашение в течение 2 минут.`;
+  if (isHttps()) await sendKb(target.telegram_chat_id, text, webBtn('Принять вызов', '/friends')).catch(() => {}); else await sendTg(target.telegram_chat_id, text).catch(() => {});
   res.json({ sent: true });
 }));
 

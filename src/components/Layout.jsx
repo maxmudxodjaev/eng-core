@@ -1,3 +1,4 @@
+import { useInvites } from '../lib/blitz.js';
 import { useEffect } from 'react';
 import { NavLink, Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { inTelegram, tg } from '../lib/tg.js';
@@ -25,6 +26,8 @@ export default function Layout() {
     return () => tg.BackButton.offClick(back);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.pathname]);
+  const [invites] = useInvites(true, 10000);
+  const hasInvite = invites.length > 0;
   const nav = [
     { to: '/path', label: 'Путь', icon: 'target' },
     { to: '/review', label: 'Повторение', icon: 'refresh' },
@@ -38,7 +41,7 @@ export default function Layout() {
         <div className="container topbar-in">
           <Logo to="/path" />
           <nav className="nav-desktop">
-            {nav.map((n) => <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>{n.label}</NavLink>)}
+            {nav.map((n) => <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>{n.label}{n.to === '/friends' && hasInvite && <i className="nav-dot" />}</NavLink>)}
           </nav>
           <div className="row" style={{ gap: 8 }}>
             <Link to="/shop" className="ls-chip" title="Ваши LS — обменяйте на подарки"><LsCoin size={20} /><b>{profile?.ls_balance ?? 0}</b></Link>
@@ -55,7 +58,7 @@ export default function Layout() {
       <nav className="nav-mobile" aria-label="Навигация">
         {nav.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => `nav-m ${isActive ? 'active' : ''}`}>
-            <Icon name={n.icon} size={22} /><span>{n.label}</span>
+            <Icon name={n.icon} size={22} />{n.to === '/friends' && hasInvite && <i className="nav-dot" />}<span>{n.label}</span>
           </NavLink>
         ))}
       </nav>

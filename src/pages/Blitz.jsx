@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/Auth.jsx';
 import { useAsync, useTitle } from '../lib/hooks.js';
 import { supabase } from '../lib/supabase.js';
 import { haptic } from '../lib/tg.js';
 import { Icon, Spinner, useToast } from '../components/ui.jsx';
 import LsCoin from '../components/LsCoin.jsx';
+import { THEMES, themeOf } from '../lib/blitz.js';
 
 const DURATION = 120;
 const MEDAL = ['🥇', '🥈', '🥉'];
@@ -48,7 +50,10 @@ export default function Blitz() {
   useTitle('CORE BLITZ');
   const { profile, refresh } = useAuth();
   const toast = useToast();
+  const [params, setParams] = useSearchParams();
   const [phase, setPhase] = useState('home'); // home | search | play | result
+  const [theme, setTheme] = useState('mix');
+  const [friendWait, setFriendWait] = useState(false);
   const [days, setDays] = useState(7);
   const [match, setMatch] = useState(null);
   const [players, setPlayers] = useState([]);
@@ -63,10 +68,14 @@ export default function Blitz() {
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
-  const search = async () => {
-    setPhase('search'); setPlayers([]); setResult(null);
-    const { data: m, error } = await supabase.rpc('blitz_join');
-    if (error) { toast(error.message, 'err'); setPhase('home'); return; }
+  const search = async (existing, th = theme) => {
+    setPhase('search'); setPlayers([]); setResult(null); setFriendWait(!!existing);
+    let m = existing;
+    if (!m) {
+      const { data, error } = await supabase.rpc('blitz_join', { p_theme: th });
+      if (error) { toast(error.message, 'err'); setPhase('home'); return; }
+      m = data;
+    }
     setMatch(m);
     const t0 = Date.now();
     const poll = async () => {
@@ -74,6 +83,8 @@ export default function Blitz() {
       const { data: st, error: e2 } = await supabase.rpc('blitz_state', { p_match: m });
       if (e2) { toast(e2.message, 'err'); setPhase('home'); return; }
       setPlayers(st.players || []);
+      if (st.friend) setFriendWait(true);
+      if (st.status === 'cancelled') { toast('Друг не принял приглашение', 'err'); setPhase('home'); return; }
       if (st.status === 'running') {
         const { data: q, error: e3 } = await supabase.rpc('blitz_questions', { p_match: m });
         if (e3 || !q?.length) { toast('Не хватает заданий для игры', 'err'); setPhase('home'); return; }
@@ -84,10 +95,22 @@ export default function Blitz() {
         setTimeout(() => alive.current && setPhase('play'), Math.max(0, 1200 - (Date.now() - t0 - 2500)));
         return;
       }
-      setTimeout(poll, 800);
+      setTimeout(poll, st.friend ? 1500 : 800);
     };
     poll();
   };
+  const cancelWait = async () => {
+    if (match) await supabase.rpc('blitz_cancel', { p_match: match });
+    alive.current = false; setPhase('home');
+    setTimeout(() => { alive.current = true; }, 50);
+  };
+
+  // Вход по приглашению друга: /blitz?match=<id>
+  useEffect(() => {
+    const m = params.get('match');
+    if (m && phase === 'home') { setParams({}, { replace: true }); search(m); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
 
   const finish = async () => {
     if (sent.current) return;
@@ -121,14 +144,15 @@ export default function Blitz() {
     return (
       <div className="blitz-stage">
         <div className="blitz-radar"><Icon name="sparkles" size={34} /></div>
-        <h2>Ищем соперников…</h2>
-        <p className="muted">Обычно это занимает 2–3 секунды</p>
+        <h2>{friendWait ? 'Ждём друга…' : 'Ищем соперников…'}</h2>
+        <p className="muted">{friendWait ? 'Игра начнётся, как только друг примет приглашение' : 'Обычно это занимает 2–3 секунды'}</p>
         <div className="blitz-lobby">
           {[0, 1, 2].map((i) => {
             const p = players[i];
             return <div key={i} className={`blitz-slot ${p ? 'on' : ''}`}>{p ? <><b>{p.name}</b><span style={{ '--c': p.color }} className="blitz-lvl">{p.level}</span></> : <span className="muted">…</span>}</div>;
           })}
         </div>
+        {friendWait && <button className="btn btn-ghost btn-sm" onClick={cancelWait}>Отменить</button>}
       </div>
     );
   }
@@ -182,7 +206,7 @@ export default function Blitz() {
           ))}
         </div>
         <div className="row" style={{ gap: 10 }}>
-          <button className="btn btn-primary" onClick={search}>Играть ещё<Icon name="refresh" size={18} /></button>
+          <button className="btn btn-primary" onClick={() => search(undefined)}>Играть ещё<Icon name="refresh" size={18} /></button>
           <button className="btn btn-ghost" onClick={() => setPhase('home')}>К таблице</button>
         </div>
       </div>
@@ -196,7 +220,10 @@ export default function Blitz() {
           <span className="path-kicker">Мини-игра</span>
           <h1>CORE BLITZ</h1>
           <p>10 вопросов за 2 минуты против двух соперников. Призовые места: 🥇 {PLACE_LS[1]} LS · 🥈 {PLACE_LS[2]} LS · 🥉 {PLACE_LS[3]} LS.</p>
-          <button className="btn btn-primary btn-lg" onClick={search}>Играть<Icon name="arrow" size={20} /></button>
+          <div className="blitz-themes">
+            {THEMES.map((t) => <button key={t.id} type="button" className={`chip ${theme === t.id ? 'chip-on' : ''}`} onClick={() => setTheme(t.id)}>{t.icon} {t.title}</button>)}
+          </div>
+          <button className="btn btn-primary btn-lg" onClick={() => search(undefined)}>Играть: {themeOf(theme).title}<Icon name="arrow" size={20} /></button>
           <p className="small" style={{ opacity: .7, marginTop: 10 }}>До 100 LS в день. В матче могут участвовать тренировочные соперники.</p>
         </div>
       </div>
