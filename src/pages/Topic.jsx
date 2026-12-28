@@ -7,6 +7,7 @@ import { api } from '../lib/api.js';
 import { SECTION_LABEL, speak } from '../lib/grade.js';
 import { Async, Icon } from '../components/ui.jsx';
 import Markdown from '../components/Markdown.jsx';
+import LessonBoard from '../components/LessonBoard.jsx';
 
 function AiTutor({ topic }) {
   const [exp, setExp] = useState({ loading: true, text: '', error: '' });
@@ -61,6 +62,7 @@ function AiTutor({ topic }) {
 
 export default function Topic() {
   const { id } = useParams();
+  const [textMode, setTextMode] = useState(false);
   const { user, levels } = useAuth();
   const state = useAsync(async () => {
     const topic = await q(supabase.from('topics').select('*').eq('id', id).single());
@@ -78,6 +80,15 @@ export default function Topic() {
       {({ topic, count, progress }) => {
         const level = levels.find((l) => l.id === topic.level_id);
         const ielts = topic.section.startsWith('ielts');
+        const boardable = !textMode && !ielts && !topic.script && topic.section !== 'final' && topic.theory;
+        if (boardable) {
+          return (
+            <>
+              <div className="crumbs"><Link to="/path">Путь</Link> / <span>{SECTION_LABEL[topic.section]}</span></div>
+              <LessonBoard topic={topic} count={count || 0} onText={() => setTextMode(true)} />
+            </>
+          );
+        }
         return (
           <>
             <div className="crumbs"><Link to="/levels">Уровни</Link> / <Link to={ielts ? '/ielts' : `/levels/${level?.slug}`}>{ielts ? 'IELTS' : level?.title}</Link> / <span>{SECTION_LABEL[topic.section]}</span></div>
