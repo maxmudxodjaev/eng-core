@@ -13,7 +13,6 @@ import Vocabulary from './pages/Vocabulary.jsx';
 import Ielts from './pages/Ielts.jsx';
 import IeltsTask from './pages/IeltsTask.jsx';
 import Snow from './components/Snow.jsx';
-import Garland from './components/Garland.jsx';
 import Plan from './pages/Plan.jsx';
 import Path from './pages/Path.jsx';
 import Review from './pages/Review.jsx';
@@ -40,7 +39,6 @@ function Protected({ children }) {
 export default function App() {
   return (
     <>
-    <Garland />
     <Snow />
     <Routes>
       <Route path="/" element={<Landing />} />

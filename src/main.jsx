@@ -5,6 +5,7 @@ import App from './App.jsx';
 import { AuthProvider } from './context/Auth.jsx';
 import { ToastProvider } from './components/ui.jsx';
 import './styles/global.css';
+import './styles/redesign.css';
 import { initTelegram } from './lib/tg.js';
 
 initTelegram();

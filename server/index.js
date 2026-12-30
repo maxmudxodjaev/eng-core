@@ -437,11 +437,72 @@ async function sendScheduled(report = []) {
     // атомарно «занимаем» отправку, чтобы два запуска не продублировали сообщение
     const { data: claimed } = await sb.from('scheduled_messages').update({ last_sent_on: today, ...(m.repeat === 'once' ? { active: false } : {}) }).eq('id', m.id).or(`last_sent_on.is.null,last_sent_on.neq.${today}`).select('id');
     if (!claimed?.length) { report.push({ name, skipped: 'уже отправляется другим запуском' }); continue; }
-    const { data: users } = await sb.from('profiles').select('telegram_chat_id').not('telegram_chat_id', 'is', null).eq('notify_enabled', true);
+    const { data: users } = await sb.from('profiles').select('telegram_chat_id,name').not('telegram_chat_id', 'is', null).eq('notify_enabled', true);
     let ok = 0;
-    await pmap(users || [], 20, async (u) => { try { await sendTg(u.telegram_chat_id, `📣 ${m.title ? `<b>${esc(m.title)}</b>\n` : ''}${esc(m.text)}`); ok++; } catch { /* пользователь заблокировал бота */ } });
+    await pmap(users || [], 20, async (u) => { try { await sendTg(u.telegram_chat_id, `${m.title ? `<b>${esc(m.title)}</b>\n` : ''}${fillName(m.text, u.name)}`); ok++; } catch { /* пользователь заблокировал бота */ } });
     report.push({ name, sent: ok, total: users?.length || 0 });
     console.log(`✓ Рассылка «${name}» → ${ok}/${users?.length || 0}`);
+  }
+}
+
+// {name}/{имя} → имя пользователя (текст экранируется для Telegram HTML)
+const fillName = (text, name) => esc(text).replace(/\{(name|имя)\}/gi, esc(String(name || '').trim() || 'друг'));
+const getSetting = async (key) => (await sb.from('app_settings').select('value').eq('key', key).maybeSingle()).data?.value || null;
+
+// Напоминание тем, кто давно не заходил
+async function sendInactive(report = []) {
+  const cfg = await getSetting('inactive');
+  if (!cfg?.enabled) return;
+  const today = localDate(300);
+  const target = parseTime(cfg.send_time || '18:00');
+  const now = localMinutes(300);
+  if (target === null || now < target || now > target + 360) return;
+  if (cfg.last_run === today) return;
+  // атомарно занимаем сегодняшний запуск
+  const { data: claimed } = await sb.from('app_settings').update({ value: { ...cfg, last_run: today } }).eq('key', 'inactive').select('key');
+  if (!claimed?.length) return;
+  const days = Math.max(1, Number(cfg.days) || 3);
+  const repeat = Math.max(1, Number(cfg.repeat_days) || 7);
+  const limitInactive = new Date(Date.now() - days * 864e5).toISOString();
+  const limitNudge = new Date(Date.now() - repeat * 864e5).toISOString();
+  const { data: users } = await sb.from('profiles').select('id,name,telegram_chat_id,last_active_at,created_at,last_nudge_at')
+    .not('telegram_chat_id', 'is', null).eq('notify_enabled', true).limit(2000);
+  const list = (users || []).filter((u) => (u.last_active_at || u.created_at) < limitInactive && (!u.last_nudge_at || u.last_nudge_at < limitNudge));
+  let ok = 0;
+  await pmap(list, 20, async (u) => {
+    try {
+      if (isHttps()) await sendKb(u.telegram_chat_id, fillName(cfg.text, u.name), webBtn('Вернуться', '/path')); else await sendTg(u.telegram_chat_id, fillName(cfg.text, u.name));
+      await sb.from('profiles').update({ last_nudge_at: new Date().toISOString() }).eq('id', u.id); ok++;
+    } catch { /* заблокировал бота */ }
+  });
+  report.push({ name: 'Неактивные', sent: ok, total: list.length });
+}
+
+// Публикация уроков по времени и уведомление
+async function releaseTopics(report = []) {
+  const { data: due } = await sb.from('topics').select('id,title,level_id,section').eq('published', false).not('publish_at', 'is', null).lte('publish_at', new Date().toISOString()).limit(20);
+  if (!due?.length) return;
+  const cfg = (await getSetting('lesson_release')) || { enabled: true, text: '🆕 {name}, вышел новый урок: {title} ({level})' };
+  const { data: lvs } = await sb.from('levels').select('id,title');
+  for (const t of due) {
+    const { data: claimed } = await sb.from('topics').update({ published: true, notified_at: new Date().toISOString() }).eq('id', t.id).eq('published', false).select('id');
+    if (!claimed?.length) continue;
+    if (!cfg.enabled) { report.push({ name: `Урок «${t.title}»`, published: true }); continue; }
+    const lvTitle = lvs?.find((l) => l.id === t.level_id)?.title || '';
+    let q = sb.from('profiles').select('id,name,telegram_chat_id').not('telegram_chat_id', 'is', null).eq('notify_enabled', true).limit(3000);
+    let users = (await q).data || [];
+    if (t.level_id > 1) {
+      const { data: ul } = await sb.from('user_levels').select('user_id').eq('level_id', t.level_id);
+      const set = new Set((ul || []).map((r) => r.user_id));
+      users = users.filter((u) => set.has(u.id));
+    }
+    let ok = 0;
+    await pmap(users, 20, async (u) => {
+      const text = esc(cfg.text).replace(/\{(name|имя)\}/gi, esc(u.name || 'друг')).replace(/\{title\}/gi, esc(t.title)).replace(/\{level\}/gi, esc(lvTitle));
+      try { if (isHttps()) await sendKb(u.telegram_chat_id, text, webBtn('Открыть урок', `/topic/${t.id}`)); else await sendTg(u.telegram_chat_id, text); ok++; } catch { /* пропуск */ }
+    });
+    report.push({ name: `Новый урок «${t.title}»`, sent: ok, total: users.length });
+    console.log(`✓ Урок «${t.title}» опубликован → ${ok}/${users.length}`);
   }
 }
 
@@ -452,7 +513,7 @@ async function tick(report = []) {
   if (!KEY_OK) { report.push({ error: 'SUPABASE_SERVICE_ROLE_KEY не секретный' }); return report; }
   if (ticking) return report;
   ticking = true; lastTick = Date.now();
-  try { await sendLessons(); await sendScheduled(report); } catch (e) { console.error('tick:', e.message); report.push({ error: e.message }); }
+  try { await sendLessons(); await sendScheduled(report); await releaseTopics(report); await sendInactive(report); } catch (e) { console.error('tick:', e.message); report.push({ error: e.message }); }
   ticking = false;
   return report;
 }

@@ -8,6 +8,7 @@ export default function More() {
   useTitle('Ещё');
   const { profile, isAdmin } = useAuth();
   const items = [
+    { to: '/review', icon: 'refresh', title: 'Повторение', text: 'Ошибки и слова, которые стоит повторить' },
     { to: '/dashboard', icon: 'chart', title: 'Кабинет', text: 'Статистика, прогресс и результаты' },
     { to: '/plan', icon: 'clock', title: 'План обучения', text: 'Слова каждый день, грамматика через день' },
     { to: '/levels', icon: 'layers', title: 'Уровни', text: 'Все уровни и вступительные тесты' },

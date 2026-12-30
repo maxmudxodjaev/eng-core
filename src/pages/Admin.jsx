@@ -41,6 +41,7 @@ function Crud({ table, cols, fields, filters = [], search, defaults = {}, order 
       let v = form[f.key];
       if (f.type === 'json') { try { v = typeof v === 'string' ? JSON.parse(v || 'null') : v; } catch { throw new Error(`Поле «${f.label}»: некорректный JSON`); } }
       else if (f.type === 'number') v = v === '' || v == null ? null : Number(v);
+      else if (f.type === 'datetime') v = v ? new Date(v).toISOString() : null;
       else if (v === '') v = f.nullable ? null : v;
       row[f.key] = v;
     }
@@ -98,7 +99,7 @@ function Crud({ table, cols, fields, filters = [], search, defaults = {}, order 
 
 function EditForm({ title, fields, initial, onClose, onSave }) {
   const toast = useToast();
-  const [form, setForm] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.type === 'json' ? JSON.stringify(initial[f.key] ?? (f.key === 'examples' ? [] : {}), null, 2) : initial[f.key] ?? (f.type === 'checkbox' ? false : '')])));
+  const [form, setForm] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.type === 'json' ? JSON.stringify(initial[f.key] ?? (f.key === 'examples' ? [] : {}), null, 2) : f.type === 'datetime' ? (initial[f.key] ? new Date(new Date(initial[f.key]) - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '') : initial[f.key] ?? (f.type === 'checkbox' ? false : '')])));
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setForm((x) => ({ ...x, [k]: v }));
   const submit = async (e) => {
@@ -114,7 +115,7 @@ function EditForm({ title, fields, initial, onClose, onSave }) {
             {f.type === 'select' ? <select id={`f-${f.key}`} className="select" value={form[f.key]} onChange={(e) => set(f.key, e.target.value)}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
               : f.type === 'checkbox' ? <input id={`f-${f.key}`} type="checkbox" checked={!!form[f.key]} onChange={(e) => set(f.key, e.target.checked)} />
               : f.type === 'textarea' || f.type === 'json' ? <textarea id={`f-${f.key}`} className="textarea" style={f.type === 'json' ? { fontFamily: 'ui-monospace, monospace', fontSize: '.85rem', minHeight: 110 } : null} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)} />
-              : <input id={`f-${f.key}`} className="input" type={f.type === 'number' ? 'number' : 'text'} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)} required={f.required} />}
+              : <input id={`f-${f.key}`} className="input" type={f.type === 'number' ? 'number' : f.type === 'datetime' ? 'datetime-local' : 'text'} value={form[f.key]} onChange={(e) => set(f.key, e.target.value)} required={f.required} />}
             {f.help && <div className="small muted" style={{ marginTop: 4 }}>{f.help}</div>}
           </div>
         ))}
@@ -249,6 +250,58 @@ function Broadcast() {
   );
 }
 
+
+const PRESETS = [
+  { title: '☀️ Доброе утро', text: 'Доброе утро, {name}! ☀️\n\nНачните день с одной темы: 10 минут английского сегодня — это уже прогресс. Заходите в ENG.CORE 🚀', send_time: '08:30' },
+  { title: '🌤 Дневная разминка', text: '{name}, время короткой паузы 🌤\n\nСыграйте раунд CORE BLITZ ⚡ — 2 минуты, и вы ещё и заработаете LS 🪙', send_time: '13:30' },
+  { title: '🌆 Вечерний урок', text: 'Добрый вечер, {name}! 🌆\n\nНе забудьте про ежедневную цель: пройдите тему и заберите награду за день 🔥 Серия дней ждёт!', send_time: '19:00' },
+  { title: '🌙 Спокойной ночи', text: '{name}, перед сном повторите 5 новых слов 🌙\n\nРаздел «Повторение» поможет закрепить ошибки. Спокойной ночи и до завтра! ✨', send_time: '21:45' },
+];
+
+function AutoSettings() {
+  const toast = useToast();
+  const st = useAsync(async () => {
+    const { data } = await supabase.from('app_settings').select('*');
+    return Object.fromEntries((data || []).map((r) => [r.key, r.value]));
+  }, []);
+  const [f, setF] = useState(null);
+  useEffect(() => { if (st.data && !f) setF(st.data); }, [st.data]); // eslint-disable-line
+  if (!f) return st.loading ? <Spinner /> : <p className="muted small">Сначала выполните update-9.sql в Supabase.</p>;
+  const inact = f.inactive || {}; const rel = f.lesson_release || {};
+  const set = (k, patch) => setF({ ...f, [k]: { ...(f[k] || {}), ...patch } });
+  const save = async (k) => {
+    const { error } = await supabase.from('app_settings').upsert({ key: k, value: f[k], updated_at: new Date().toISOString() });
+    if (error) toast(error.message, 'error'); else toast('Сохранено', 'success');
+  };
+  const addPresets = async () => {
+    const rows = PRESETS.map((p) => ({ ...p, tz_offset: 300, repeat: 'daily', active: true }));
+    const { error } = await supabase.from('scheduled_messages').insert(rows);
+    if (error) toast(error.message, 'error'); else toast('Добавлено 4 сообщения: утро, день, вечер, ночь', 'success');
+  };
+  return (
+    <div className="card mb">
+      <h3>Автоматические сообщения</h3>
+      <p className="muted small">Всё работает само: заходить и проверять не нужно. Можно использовать {'{name}'} — подставится имя.</p>
+      <div className="mb"><button className="btn btn-primary" onClick={addPresets}>+ Добавить утро / день / вечер / ночь</button> <span className="muted small">Появятся в списке ниже, время можно поменять.</span></div>
+      <h4>Давно не заходил</h4>
+      <label className="check-row"><input type="checkbox" checked={!!inact.enabled} onChange={(e) => set('inactive', { enabled: e.target.checked })} /> Включено</label>
+      <div className="grid grid-3 mb">
+        <div><label className="label">Не заходил (дней)</label><input className="input" type="number" min="1" value={inact.days ?? 3} onChange={(e) => set('inactive', { days: Number(e.target.value) })} /></div>
+        <div><label className="label">Не чаще раза в (дней)</label><input className="input" type="number" min="1" value={inact.repeat_days ?? 7} onChange={(e) => set('inactive', { repeat_days: Number(e.target.value) })} /></div>
+        <div><label className="label">Время (Ташкент)</label><input className="input" value={inact.send_time || '18:00'} onChange={(e) => set('inactive', { send_time: e.target.value })} /></div>
+      </div>
+      <textarea className="textarea mb" value={inact.text || ''} onChange={(e) => set('inactive', { text: e.target.value })} />
+      <button className="btn btn-sm" onClick={() => save('inactive')}>Сохранить</button>
+      <h4 className="mt-lg">Новый урок по времени</h4>
+      <p className="muted small">Укажите дату и время в теме (Темы → изменить → «Выпустить автоматически», «Опубликовано» выключить). В это время урок откроется, и всем придёт сообщение:</p>
+      <label className="check-row"><input type="checkbox" checked={!!rel.enabled} onChange={(e) => set('lesson_release', { enabled: e.target.checked })} /> Отправлять сообщение</label>
+      <textarea className="textarea mb" value={rel.text || ''} onChange={(e) => set('lesson_release', { text: e.target.value })} />
+      <p className="muted small">Подстановки: {'{name}'}, {'{title}'}, {'{level}'}</p>
+      <button className="btn btn-sm" onClick={() => save('lesson_release')}>Сохранить</button>
+    </div>
+  );
+}
+
 function SchedCheck() {
   const toast = useToast();
   const [rep, setRep] = useState(null);
@@ -332,11 +385,12 @@ const F = {
   levels: { cols: ['id', 'slug', 'title', 'cefr', 'position'], fields: [
     { key: 'id', label: 'ID (число)', type: 'number', required: true }, { key: 'slug', label: 'Slug', required: true }, { key: 'title', label: 'Название', required: true },
     { key: 'cefr', label: 'CEFR' }, { key: 'description', label: 'Описание', type: 'textarea' }, { key: 'color', label: 'Цвет (#hex)' }, { key: 'position', label: 'Порядок', type: 'number' }] },
-  topics: { search: 'title', cols: ['level_id', 'section', 'title', 'position', 'published'], filters: [{ key: 'level_id', label: 'Уровень', options: levelOpts }, { key: 'section', label: 'Раздел', options: opts(SECTIONS) }], defaults: { level_id: 1, section: 'grammar', published: true, position: 0 }, fields: [
+  topics: { search: 'title', cols: ['level_id', 'section', 'title', 'position', 'published', 'publish_at'], filters: [{ key: 'level_id', label: 'Уровень', options: levelOpts }, { key: 'section', label: 'Раздел', options: opts(SECTIONS) }], defaults: { level_id: 1, section: 'grammar', published: true, position: 0 }, fields: [
     { key: 'level_id', label: 'Уровень', type: 'select', options: levelOpts }, { key: 'section', label: 'Раздел', type: 'select', options: opts(SECTIONS) },
     { key: 'slug', label: 'Slug (уникален в уровне)', required: true }, { key: 'title', label: 'Название', required: true }, { key: 'summary', label: 'Кратко' },
     { key: 'theory', label: 'Теория (markdown: ## заголовок, - список, **жирный**)', type: 'textarea' }, { key: 'examples', label: 'Примеры JSON: [["English","Русский"]]', type: 'json' },
-    { key: 'script', label: 'Скрипт для Listening', type: 'textarea', nullable: true }, { key: 'position', label: 'Порядок', type: 'number' }, { key: 'published', label: 'Опубликовано', type: 'checkbox' }] },
+    { key: 'script', label: 'Скрипт для Listening', type: 'textarea', nullable: true }, { key: 'position', label: 'Порядок', type: 'number' }, { key: 'published', label: 'Опубликовано (снимите галочку, если урок выйдет по времени)', type: 'checkbox' },
+    { key: 'publish_at', label: 'Выпустить автоматически: дата и время (урок сам откроется и всем придёт сообщение)', type: 'datetime', nullable: true }] },
   exercises: { search: 'prompt', cols: ['level_id', 'kind', 'type', 'prompt', 'position'], filters: [{ key: 'level_id', label: 'Уровень', options: levelOpts }, { key: 'kind', label: 'Вид', options: opts(['practice', 'final', 'entry']) }, { key: 'type', label: 'Тип', options: opts(TYPES) }], defaults: { level_id: 1, kind: 'practice', type: 'mc', position: 0 }, fields: [
     { key: 'topic_id', label: 'ID темы (uuid; пусто для entry-теста)', nullable: true }, { key: 'level_id', label: 'Уровень', type: 'select', options: levelOpts },
     { key: 'kind', label: 'Вид', type: 'select', options: opts(['practice', 'final', 'entry']) }, { key: 'type', label: 'Тип', type: 'select', options: opts(TYPES) },
@@ -402,7 +456,7 @@ export default function Admin() {
       {tab === 'blitz' && <BlitzGames />}
       {detail && <UserDetail id={detail} onClose={() => setDetail(null)} />}
       {tab === 'shop' && <ShopAdmin />}
-      {tab === 'broadcast' && <><Broadcast /><SchedCheck /><h3 className="mt-lg">Расписание: автоматические сообщения</h3><p className="muted small">Сообщение уйдёт всем с подключённым Telegram в указанное время. «daily» — каждый день, «once» — один раз в указанную дату. Часовой пояс: минуты от UTC (Ташкент = 300).</p><Crud key="sched" table="scheduled_messages" order="created_at" {...F.scheduled_messages} /></>}
+      {tab === 'broadcast' && <><Broadcast /><AutoSettings /><SchedCheck /><h3 className="mt-lg">Расписание: автоматические сообщения</h3><p className="muted small">Сообщение уйдёт всем с подключённым Telegram в указанное время. «daily» — каждый день, «once» — один раз в указанную дату. Часовой пояс: минуты от UTC (Ташкент = 300).</p><Crud key="sched" table="scheduled_messages" order="created_at" {...F.scheduled_messages} /></>}
       {F[tab] && <Crud key={tab} table={tab} {...F[tab]} />}
     </>
   );
